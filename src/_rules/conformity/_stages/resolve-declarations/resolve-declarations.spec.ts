@@ -26,6 +26,30 @@ describe('resolveDeclarations', () => {
     }
   });
 
+  it('preserves loadedFiles in blocked result when imported module fails to load', async () => {
+    const fixture = await createFixture({
+      'faf.config.ts':
+        "import { roles } from './roles.ts'; export default { faf: { locals: [{ roles, rootLayers: ['src'] }] } };",
+      'package.json': JSON.stringify({ type: 'module' }),
+      'roles.ts': 'export enum BadEnum { A }; export const roles = [];',
+    });
+    try {
+      const configPath = nodePath.join(fixture.path, 'faf.config.ts');
+      const rolesPath = nodePath.join(fixture.path, 'roles.ts');
+      const result = resolveDeclarations(configPath);
+      expect(result.kind).toBe('blocked');
+      if (result.kind === 'blocked') {
+        expect(result.loadedFiles).toContain(configPath);
+        expect(result.loadedFiles).toContain(rolesPath);
+        expect(result.outcomes[0]?.constraint).toBe(
+          'configuration/unsupported-typescript-syntax'
+        );
+      }
+    } finally {
+      await fixture.rm();
+    }
+  });
+
   it('blocks when config format validation fails', async () => {
     const fixture = await createFixture({
       'faf.config.ts': `export default { faf: { locals: [{ ${roles} rootLayers: ['src'] }] }, extra: true };`,

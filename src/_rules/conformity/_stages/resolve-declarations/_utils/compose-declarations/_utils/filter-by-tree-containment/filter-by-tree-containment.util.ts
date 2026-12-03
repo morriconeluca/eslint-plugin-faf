@@ -30,7 +30,6 @@ export const filterByTreeContainment = (
       return { families: [], individualPaths: [] };
     }
 
-    const isInherited = local.foreignNodes === undefined;
     const stringItems = rawItems.filter(
       (item): item is string => typeof item === 'string'
     );
@@ -38,16 +37,14 @@ export const filterByTreeContainment = (
       (item): item is TFAFForeignNodeFamily => typeof item !== 'string'
     );
 
-    const individualPaths = stringItems.filter(
-      (item) => !isInherited || isPathInTree(item)
-    );
+    const individualPaths = stringItems.filter((item) => isPathInTree(item));
     individualPaths.sort(compareOrdinal);
 
     const families: TEffectiveForeignFamily[] = [];
     for (const item of familyItems) {
-      const paths = isInherited
-        ? item.paths.filter((itemPath: string) => isPathInTree(itemPath))
-        : [...item.paths];
+      const paths = item.paths.filter((itemPath: string) =>
+        isPathInTree(itemPath)
+      );
       if (paths.length > 0) {
         families.push({
           paths,
@@ -69,22 +66,14 @@ export const filterByTreeContainment = (
         }));
 
   const buildMimeticStructures = (): readonly TEffectiveMimeticStructure[] => {
-    if (local.mimeticPathStructures !== undefined) {
-      return local.mimeticPathStructures.map((mimeticStructure) => ({
-        actions:
-          mimeticStructure.actions === undefined
-            ? null
-            : [...mimeticStructure.actions],
-        paths: [...mimeticStructure.paths],
-      }));
-    }
-
-    if (common?.mimeticPathStructures === undefined) {
+    const rawStructures =
+      local.mimeticPathStructures ?? common?.mimeticPathStructures;
+    if (rawStructures === undefined) {
       return [];
     }
 
     const result: TEffectiveMimeticStructure[] = [];
-    for (const mimeticStructure of common.mimeticPathStructures) {
+    for (const mimeticStructure of rawStructures) {
       const filteredPaths = mimeticStructure.paths.filter((itemPath: string) =>
         isPathInTree(itemPath)
       );
@@ -102,16 +91,13 @@ export const filterByTreeContainment = (
   };
 
   const buildSortedPaths = (
-    rawPaths: readonly string[] | undefined,
-    isInherited: boolean
+    rawPaths: readonly string[] | undefined
   ): readonly string[] => {
     if (rawPaths === undefined) {
       return [];
     }
 
-    const included = rawPaths.filter(
-      (path) => !isInherited || isPathInTree(path)
-    );
+    const included = rawPaths.filter((path) => isPathInTree(path));
     included.sort(compareOrdinal);
     return included;
   };
@@ -123,18 +109,18 @@ export const filterByTreeContainment = (
           readonly to: readonly string[];
         }[]
       | undefined,
-    isInherited: boolean,
-    shouldIncludeSource: (from: string) => boolean
+    shouldFilterByTree: boolean
   ): readonly TEffectiveOrientedPair[] => {
     if (rawEdges === undefined) {
       return [];
     }
 
+    const shouldIncludeSource = (from: string): boolean =>
+      shouldFilterByTree ? isPathInTree(from) : from === originPath;
+
     const flatTargets = rawEdges.flatMap((edge) =>
       edge.from.flatMap((from) =>
-        isInherited && !shouldIncludeSource(from)
-          ? []
-          : edge.to.map((to) => ({ from, to }))
+        shouldIncludeSource(from) ? edge.to.map((to) => ({ from, to })) : []
       )
     );
 
@@ -163,12 +149,10 @@ export const filterByTreeContainment = (
   return {
     externalDependencyPairs: buildOrientedPairs(
       local.externalDependencies ?? common?.externalDependencies,
-      local.externalDependencies === undefined,
-      isPathInTree
+      true
     ),
     foreignDomains: buildSortedPaths(
-      local.foreignDomains ?? common?.foreignDomains,
-      local.foreignDomains === undefined
+      local.foreignDomains ?? common?.foreignDomains
     ),
     foreignNodes: buildForeignNodes(),
     horizontalHierarchies: buildHorizontalHierarchies(),
@@ -178,13 +162,11 @@ export const filterByTreeContainment = (
       [],
     mimeticPathStructures: buildMimeticStructures(),
     publicRootNodes: buildSortedPaths(
-      local.publicRootNodes ?? common?.publicRootNodes,
-      local.publicRootNodes === undefined
+      local.publicRootNodes ?? common?.publicRootNodes
     ),
     treeDependencyPairs: buildOrientedPairs(
       local.treeDependencies ?? common?.treeDependencies,
-      local.treeDependencies === undefined,
-      (from) => from === originPath
+      false
     ),
   };
 };

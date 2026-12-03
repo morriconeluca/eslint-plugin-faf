@@ -72,20 +72,20 @@ const requiredPathSchema = formFields
     }
   });
 
-const horizontalHierarchyEntrySchema = z.strictObject(
-  {
-    hierarchy: requiredHorizontalHierarchySchema,
-    path: requiredPathSchema,
-  },
-  {
-    error: (issue) =>
-      issue.code === 'unrecognized_keys'
-        ? formFields.encode({
-            constraint: 'configuration/unknown-property',
-            kind: 'keys',
-          })
-        : formFields.nullOrType(issue.input),
-  }
+const horizontalHierarchyEntrySchema = formFields.plainObject(
+  z.strictObject(
+    {
+      hierarchy: requiredHorizontalHierarchySchema,
+      path: requiredPathSchema,
+    },
+    {
+      error: () =>
+        formFields.encode({
+          constraint: 'configuration/unknown-property',
+          kind: 'keys',
+        }),
+    }
+  )
 );
 
 const horizontalHierarchiesSchema = z.array(horizontalHierarchyEntrySchema, {

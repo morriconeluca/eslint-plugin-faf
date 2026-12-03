@@ -46,6 +46,26 @@ describe('validateSubpathKey', () => {
       expectedConstraint: 'configuration/invalid-alias-source',
       key: '#shared/',
     },
+    {
+      expectedConstraint: 'configuration/invalid-alias-source',
+      key: '#/*',
+    },
+    {
+      expectedConstraint: 'configuration/invalid-alias-source',
+      key: '#shared/./sub',
+    },
+    {
+      expectedConstraint: 'configuration/invalid-alias-source',
+      key: '#shared/../sub',
+    },
+    {
+      expectedConstraint: 'configuration/invalid-alias-source',
+      key: '#shared//sub',
+    },
+    {
+      expectedConstraint: 'configuration/invalid-alias-source',
+      key: '#shared\\sub',
+    },
   ])(
     'rejects invalid subpath key $key with $expectedConstraint',
     ({ expectedConstraint, key }) => {

@@ -14,13 +14,15 @@ export function collectSubpathTargets(
   hasWildcardKey: boolean
 ): TCollectSubpathTargetsResult {
   const INVALID_ALIAS_SOURCE = 'configuration/invalid-alias-source' as const;
+  const INVALID_TARGET_SEGMENTS = new Set(['', '.', '..']);
+  const EXTERNAL_TARGET_MARKER = '<external>';
 
   type TResolveLocalSubpathTargetResult =
     | {
         readonly outcome: TConfigOutcome;
       }
     | {
-        readonly target: null | string;
+        readonly target: string;
       };
 
   const createSubpathOutcome = (
@@ -34,6 +36,24 @@ export function collectSubpathTargets(
       element: PACKAGE_JSON_ELEMENT,
       propertyPath: `${PACKAGE_JSON_IMPORTS_PROPERTY_PATH}.${subpathKey}`,
     });
+
+  const hasValidLocalTargetSegments = (targetString: string): boolean => {
+    if (targetString.includes('//')) {
+      return false;
+    }
+    const withoutPrefix = targetString.slice(2);
+    let body = withoutPrefix;
+    if (hasWildcardKey && withoutPrefix.endsWith('/*')) {
+      body = withoutPrefix.slice(0, -2);
+    }
+    if (!hasWildcardKey && withoutPrefix.endsWith('/')) {
+      body = withoutPrefix.slice(0, -1);
+    }
+    return (
+      body.length === 0 ||
+      body.split('/').every((segment) => !INVALID_TARGET_SEGMENTS.has(segment))
+    );
+  };
 
   const extractTargetBase = (
     targetString: string
@@ -81,17 +101,31 @@ export function collectSubpathTargets(
       };
     }
 
-    if (targetString.startsWith('../') || targetString.startsWith('/')) {
+    const isDisallowed =
+      targetString === '.' ||
+      targetString === '..' ||
+      targetString.startsWith('../') ||
+      targetString.startsWith('/');
+    if (isDisallowed || targetString.includes('\\')) {
       return {
         outcome: createSubpathOutcome(
           INVALID_ALIAS_SOURCE,
-          `package.json imports target cannot use parent directory traversal or absolute path: ${targetString}`
+          `package.json imports target contains invalid path syntax: ${targetString}`
         ),
       };
     }
 
     if (!targetString.startsWith('./')) {
-      return { target: null };
+      return { target: EXTERNAL_TARGET_MARKER };
+    }
+
+    if (!hasValidLocalTargetSegments(targetString)) {
+      return {
+        outcome: createSubpathOutcome(
+          INVALID_ALIAS_SOURCE,
+          `package.json imports target contains invalid path segments: ${targetString}`
+        ),
+      };
     }
 
     return extractTargetBase(targetString);
@@ -112,9 +146,7 @@ export function collectSubpathTargets(
       if ('outcome' in resolution) {
         return resolution.outcome;
       }
-      if (resolution.target !== null) {
-        targets.push(resolution.target);
-      }
+      targets.push(resolution.target);
       return null;
     }
     if (parsed.data === null) {

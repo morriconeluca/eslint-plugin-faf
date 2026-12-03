@@ -4,15 +4,35 @@ import { formFields } from '../../_validate-config-format@shared/_utils/config-d
 
 const EMPTY_LIST = 'configuration/empty-list';
 const INVALID_TYPE = 'configuration/invalid-type';
+const KEBAB_CASE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+const UNDERSCORE_KEBAB_CASE_PATTERN = /^_[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
-const roleObjectSchema = z.strictObject(
+const roleName = formFields.requiredText().superRefine((value, context) => {
+  if (value.length > 0 && !KEBAB_CASE_PATTERN.test(value)) {
+    context.addIssue({
+      code: 'custom',
+      message: formFields.fixed(INVALID_TYPE),
+    });
+  }
+});
+
+const categoryName = formFields.requiredText().superRefine((value, context) => {
+  if (value.length > 0 && !UNDERSCORE_KEBAB_CASE_PATTERN.test(value)) {
+    context.addIssue({
+      code: 'custom',
+      message: formFields.fixed(INVALID_TYPE),
+    });
+  }
+});
+
+const roleStrictObjectSchema = z.strictObject(
   {
     allowMultipleSymbols: z
       .boolean({
         error: (issue) => formFields.presenceIssue(issue.input),
       })
       .exactOptional(),
-    category: formFields.requiredText(),
+    category: categoryName,
     implicitRoleExtensions: z
       .array(formFields.textValue(), {
         error: (issue) => formFields.nullOrType(issue.input),
@@ -26,23 +46,18 @@ const roleObjectSchema = z.strictObject(
         error: (issue) => formFields.presenceIssue(issue.input),
       })
       .exactOptional(),
-    name: formFields.requiredText(),
+    name: roleName,
   },
   {
-    error: (issue) => {
-      if (issue.code === 'unrecognized_keys') {
-        return formFields.encode({
-          constraint: 'configuration/unknown-property',
-          kind: 'keys',
-        });
-      }
-      if (Array.isArray(issue.input)) {
-        return formFields.fixed(INVALID_TYPE);
-      }
-      return formFields.nullOrType(issue.input);
-    },
+    error: () =>
+      formFields.encode({
+        constraint: 'configuration/unknown-property',
+        kind: 'keys',
+      }),
   }
 );
+
+const roleObjectSchema = formFields.plainObject(roleStrictObjectSchema);
 
 const roleGroupSchema = z.array(roleObjectSchema).min(1, {
   error: () => formFields.fixed(EMPTY_LIST),

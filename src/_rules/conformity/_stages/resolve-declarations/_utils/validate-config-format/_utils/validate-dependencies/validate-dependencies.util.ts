@@ -2,12 +2,13 @@ import type { ZodError } from 'zod';
 
 import type { TConfigOutcome } from '../../../../../../../../_src@shared/_utils/create-outcome/index.js';
 
+import { isPlainRecord } from '../../../../../../../../_src@shared/_utils/is-plain-record/index.js';
 import { collectStringDuplicates } from '../../_validate-config-format@shared/_utils/collect-string-duplicates/index.js';
 import { translateConfigIssues } from '../../_validate-config-format@shared/_utils/config-diagnostic-codec/index.js';
 import { dependenciesSchema } from './validate-dependencies.schema.js';
 
 export function validateDependencies(
-  config: Record<string, unknown>,
+  config: Readonly<Record<string, unknown>>,
   basePath: string
 ): readonly TConfigOutcome[] {
   type TSchema = {
@@ -15,9 +16,6 @@ export function validateDependencies(
       value: unknown
     ) => { error: ZodError; success: false } | { success: true };
   };
-
-  const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 
   const parseProperty = (
     schema: TSchema,
@@ -52,7 +50,7 @@ export function validateDependencies(
     }
     const outcomes: TConfigOutcome[] = [];
     for (const [index, pair] of pairs.entries()) {
-      if (!isRecord(pair)) {
+      if (!isPlainRecord(pair)) {
         continue;
       }
       const pairPath = `${listPath}[${index}]`;

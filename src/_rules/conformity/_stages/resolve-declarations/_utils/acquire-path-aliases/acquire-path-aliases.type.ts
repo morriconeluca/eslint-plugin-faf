@@ -13,7 +13,7 @@ export type TAcquirePathAliasesInput = {
   /**
    * Parsed payload of package.json residing adjacent to faf.config.ts.
    */
-  readonly packageJson?: Record<string, unknown>;
+  readonly packageJson?: Readonly<Record<string, unknown>>;
 };
 
 /**

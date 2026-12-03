@@ -1,6 +1,17 @@
 import nodePathPosix from 'node:path/posix';
 
 export function isExtensionlessLocalModuleError(message: string): boolean {
+  const knownModuleExtensions = new Set([
+    '.cjs',
+    '.cts',
+    '.js',
+    '.json',
+    '.jsx',
+    '.mjs',
+    '.mts',
+    '.ts',
+    '.tsx',
+  ]);
   const quotedMatch =
     /Cannot find module (['"])(.+?)\1(?: imported from |$)/mu.exec(message);
   const unquotedMatch =
@@ -25,5 +36,8 @@ export function isExtensionlessLocalModuleError(message: string): boolean {
     queryIndex === -1 ? resolvedPath : resolvedPath.slice(0, queryIndex);
   const basename = nodePathPosix.basename(pathOnly.replaceAll('\\', '/'));
 
-  return basename !== '' && nodePathPosix.extname(basename) === '';
+  return (
+    basename !== '' &&
+    !knownModuleExtensions.has(nodePathPosix.extname(basename))
+  );
 }

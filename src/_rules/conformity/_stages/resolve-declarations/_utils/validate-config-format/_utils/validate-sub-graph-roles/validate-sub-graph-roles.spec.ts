@@ -161,4 +161,14 @@ describe('validateSubGraphRoles', () => {
       "'faf.common.subGraphRoles[0].name' cannot be explicitly undefined"
     );
   });
+
+  it('rejects non-kebab sub-graph role name', () => {
+    const outcomes = validateSubGraphRoles(
+      [{ name: 'BadSpec' }],
+      'faf.common'
+    ).outcomes;
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]?.constraint).toBe('configuration/invalid-type');
+    expect(outcomes[0]?.propertyPath).toBe('faf.common.subGraphRoles[0].name');
+  });
 });

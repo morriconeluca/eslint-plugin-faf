@@ -31,7 +31,7 @@ export function resolveDeclarations(
     return blocked(
       resolvedConfigPath,
       nodePath.dirname(resolvedConfigPath),
-      [],
+      loaded.loadedFiles,
       loaded.outcomes
     );
   }

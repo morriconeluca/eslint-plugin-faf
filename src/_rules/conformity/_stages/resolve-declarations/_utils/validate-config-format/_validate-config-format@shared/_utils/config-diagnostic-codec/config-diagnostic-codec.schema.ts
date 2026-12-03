@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { isPlainRecord } from '../../../../../../../../../_src@shared/_utils/is-plain-record/index.js';
 import { DIAGNOSTIC_PREFIX } from './config-diagnostic-codec.constant.js';
 
 const NULL_FORBIDDEN = 'configuration/null-forbidden';
@@ -43,6 +44,26 @@ const optionalProperty = (): z.ZodType =>
         fixed(issue.input === null ? NULL_FORBIDDEN : EXPLICIT_UNDEFINED),
     })
     .exactOptional();
+
+const plainObject = <TOutput>(
+  schema: z.ZodType<TOutput>,
+  onNonPlain: (input: unknown) => string = nullOrType
+): z.ZodType<TOutput> =>
+  z.custom<TOutput>().superRefine((value, context) => {
+    if (!isPlainRecord(value)) {
+      context.addIssue({
+        code: 'custom',
+        message: onNonPlain(value),
+      });
+      return;
+    }
+    const parsed = schema.safeParse(value);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        context.addIssue({ ...issue, path: [...issue.path] });
+      }
+    }
+  });
 
 const requiredAbsence = (): string =>
   encode({
@@ -98,6 +119,7 @@ export const formFields = {
   isNonEmptyString,
   nullOrType,
   optionalProperty,
+  plainObject,
   presenceIssue,
   requiredAbsence,
   requiredText,

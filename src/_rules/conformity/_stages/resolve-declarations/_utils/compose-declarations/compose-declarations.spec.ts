@@ -702,6 +702,9 @@ describe('composeDeclarations', () => {
     expect(treeA?.treeDependencyPairs).toEqual([
       { from: 'a', to: 'c' },
       { from: 'a', to: 'd' },
+    ]);
+    const treeB = result.value.trees.find((tree) => tree.originPath === 'b');
+    expect(treeB?.treeDependencyPairs).toEqual([
       { from: 'b', to: 'c' },
       { from: 'b', to: 'd' },
     ]);
