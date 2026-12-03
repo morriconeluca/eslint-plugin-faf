@@ -1145,6 +1145,7 @@ describe('verifyReExportProhibition', () => {
       expect(outcomes.map((outcome) => outcome.position)).toEqual([
         { column: 1, line: 2 },
         { column: 1, line: 5 },
+        { column: 1, line: 8 },
         { column: 1, line: 10 },
         { column: 1, line: 11 },
       ]);
@@ -1180,6 +1181,153 @@ describe('verifyReExportProhibition', () => {
           message: 'msg-b',
         })
       ).toBeLessThan(0);
+    });
+
+    it('reports subsequent direct and indirect re-exports from the same specifier without swallowing across statement boundaries', () => {
+      const model = buildModel([
+        {
+          classification: createItem({
+            entryKind: 'file',
+            itemId: 1,
+            path: 'src/_utils/same-specifier.util.ts',
+          }),
+          record: {
+            exports: [
+              {
+                exportedName: 'a',
+                isTypeOnly: false,
+                origin: {
+                  importedName: 'a',
+                  specifier: './dep.js',
+                  type: 'imported-binding',
+                },
+                position: { column: 10, line: 1 },
+              },
+              {
+                exportedName: 'b',
+                isTypeOnly: false,
+                origin: {
+                  importedName: 'b',
+                  specifier: './dep.js',
+                  type: 'imported-binding',
+                },
+                position: { column: 10, line: 3 },
+              },
+              {
+                exportedName: '*',
+                isTypeOnly: false,
+                origin: { specifier: './star.js', type: 'export-all' },
+                position: { column: 1, line: 4 },
+              },
+              {
+                exportedName: 'ns',
+                isTypeOnly: false,
+                origin: { specifier: './star.js', type: 'namespace' },
+                position: { column: 10, line: 5 },
+              },
+              {
+                exportedName: 'TypeOnly',
+                isTypeOnly: true,
+                origin: {
+                  importedName: 'TypeOnly',
+                  specifier: './typed.js',
+                  type: 'imported-binding',
+                },
+                position: { column: 15, line: 6 },
+              },
+              {
+                exportedName: 'runtimeVal',
+                isTypeOnly: false,
+                origin: {
+                  importedName: 'runtimeVal',
+                  specifier: './typed.js',
+                  type: 'imported-binding',
+                },
+                position: { column: 10, line: 7 },
+              },
+              {
+                exportedName: 'localValue',
+                isTypeOnly: false,
+                origin: { symbolName: 'localValue', type: 'local-symbol' },
+                position: { column: 14, line: 9 },
+              },
+              {
+                exportedName: 'c',
+                isTypeOnly: false,
+                origin: {
+                  importedName: 'c',
+                  specifier: './after-local.js',
+                  type: 'imported-binding',
+                },
+                position: { column: 10, line: 8 },
+              },
+              {
+                exportedName: 'd',
+                isTypeOnly: false,
+                origin: {
+                  importedName: 'd',
+                  specifier: './after-local.js',
+                  type: 'imported-binding',
+                },
+                position: { column: 10, line: 10 },
+              },
+            ],
+            imports: [
+              {
+                isTypeOnly: false,
+                kind: 'export-named-from',
+                position: { column: 1, line: 1 },
+                specifier: './dep.js',
+              },
+              {
+                isTypeOnly: false,
+                kind: 'named-import',
+                position: { column: 1, line: 2 },
+                specifier: './dep.js',
+              },
+              {
+                isTypeOnly: false,
+                kind: 'export-all-from',
+                position: { column: 1, line: 4 },
+                specifier: './star.js',
+              },
+              {
+                isTypeOnly: true,
+                kind: 'export-type-from',
+                position: { column: 1, line: 6 },
+                specifier: './typed.js',
+              },
+              {
+                isTypeOnly: false,
+                kind: 'export-named-from',
+                position: { column: 1, line: 8 },
+                specifier: './after-local.js',
+              },
+            ],
+            language: 'script',
+            symbols: [
+              {
+                name: 'localValue',
+                position: { column: 7, line: 9 },
+                space: 'value',
+              },
+            ],
+            unsupportedSyntaxes: [],
+          },
+        },
+      ]);
+
+      const outcomes = verifyReExportProhibition(model);
+      expect(outcomes.map((outcome) => outcome.position)).toEqual([
+        { column: 1, line: 1 },
+        { column: 1, line: 3 },
+        { column: 1, line: 4 },
+        { column: 1, line: 5 },
+        { column: 1, line: 6 },
+        { column: 1, line: 7 },
+        { column: 1, line: 8 },
+        { column: 1, line: 10 },
+      ]);
     });
   });
 });

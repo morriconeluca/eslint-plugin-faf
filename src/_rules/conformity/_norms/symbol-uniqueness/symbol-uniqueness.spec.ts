@@ -785,5 +785,168 @@ describe('verifySymbolUniqueness', () => {
         [fragmentNodePath, 'symbol/symbol-uniqueness'],
       ]);
     });
+
+    it('rejects Asset Master Nodes while leaving non-Master Assets exempt, and enforces value-space vs type-only exports on Master Nodes', () => {
+      const base = verificationModel();
+      const tree = createTree([
+        createRole('module'),
+        createRole('component'),
+        createRole('type'),
+      ]);
+
+      const assetMasterPath = 'src/_modules/button/button.module.css';
+      const valueTypeOnlyMasterPath =
+        'src/_components/value-type-only/value-type-only.component.ts';
+      const valueDefaultPlusTypeMasterPath =
+        'src/_components/value-default/value-default.component.ts';
+      const typeMasterPath = 'src/_types/alias/alias.type.ts';
+
+      const items = [
+        createInventoryItem(0, assetMasterPath),
+        createInventoryItem(1, valueTypeOnlyMasterPath),
+        createInventoryItem(2, valueDefaultPlusTypeMasterPath),
+        createInventoryItem(3, typeMasterPath),
+      ];
+
+      const classifications = [
+        createClassification(0, assetMasterPath, 'master-node', 'module'),
+        createClassification(
+          1,
+          valueTypeOnlyMasterPath,
+          'master-node',
+          'component'
+        ),
+        createClassification(
+          2,
+          valueDefaultPlusTypeMasterPath,
+          'master-node',
+          'component'
+        ),
+        createClassification(3, typeMasterPath, 'master-node', 'type'),
+      ];
+
+      const records = new Map<string, TModuleRecord>([
+        [assetMasterPath, createRecord([], [], 'style')],
+        [
+          typeMasterPath,
+          {
+            exports: [
+              {
+                exportedName: 'Alias',
+                isTypeOnly: true,
+                origin: { symbolName: 'Alias', type: 'local-symbol' },
+                position: { column: 1, line: 2 },
+              },
+            ],
+            imports: [],
+            language: 'script',
+            symbols: [
+              {
+                name: 'Alias',
+                position: { column: 1, line: 1 },
+                space: 'type',
+              },
+            ],
+            unsupportedSyntaxes: [],
+          },
+        ],
+        [
+          valueDefaultPlusTypeMasterPath,
+          {
+            exports: [
+              {
+                exportedName: 'default',
+                isTypeOnly: false,
+                origin: {
+                  symbolName: 'ValueDefault',
+                  type: 'local-symbol',
+                },
+                position: { column: 1, line: 2 },
+              },
+              {
+                exportedName: 'ValueDefault',
+                isTypeOnly: true,
+                origin: {
+                  symbolName: 'ValueDefault',
+                  type: 'local-symbol',
+                },
+                position: { column: 1, line: 3 },
+              },
+            ],
+            imports: [],
+            language: 'script',
+            symbols: [
+              {
+                name: 'ValueDefault',
+                position: { column: 1, line: 1 },
+                space: 'value',
+              },
+            ],
+            unsupportedSyntaxes: [],
+          },
+        ],
+        [
+          valueTypeOnlyMasterPath,
+          {
+            exports: [
+              {
+                exportedName: 'ValueTypeOnly',
+                isTypeOnly: true,
+                origin: { symbolName: 'ValueTypeOnly', type: 'local-symbol' },
+                position: { column: 1, line: 2 },
+              },
+            ],
+            imports: [],
+            language: 'script',
+            symbols: [
+              {
+                name: 'ValueTypeOnly',
+                position: { column: 1, line: 1 },
+                space: 'value',
+              },
+            ],
+            unsupportedSyntaxes: [],
+          },
+        ],
+      ]);
+
+      const model: TVerificationModel = {
+        ...base,
+        basis: {
+          ...base.basis,
+          declarations: { ...base.basis.declarations, trees: [tree] },
+          inventory: {
+            ...base.basis.inventory,
+            items,
+            pathToId: new Map(items.map((item) => [item.path, item.id])),
+          },
+        },
+        modules: { ...base.modules, records },
+        taxonomy: {
+          ...base.taxonomy,
+          byItemId: new Map(
+            classifications.map((classification) => [
+              classification.itemId,
+              classification,
+            ])
+          ),
+          byPath: new Map(
+            classifications.map((classification) => [
+              classification.path,
+              classification,
+            ])
+          ),
+          classifications,
+        },
+      };
+
+      const outcomes = verifySymbolUniqueness(model);
+      expect(
+        outcomes.map((outcome) => [outcome.element, outcome.constraint])
+      ).toEqual([
+        [valueTypeOnlyMasterPath, 'symbol/master-symbol'],
+        [assetMasterPath, 'symbol/master-symbol'],
+      ]);
+    });
   });
 });

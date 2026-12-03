@@ -1,11 +1,13 @@
+import nodePath from 'node:path';
+
 import type {
-  TEffectiveMimeticStructure,
   TEffectiveTree,
   TInventory,
   TItemClassification,
   TTaxonomyModel,
 } from '../../_conformity@shared/_types/verification-model.type.js';
 
+import { toPosixPath } from '../../../../_src@shared/_utils/to-posix-path/index.js';
 import { KEBAB_CASE_PATTERN } from './nomenclature.constant.js';
 
 const STANDARD_DOMAIN_KINDS = new Set([
@@ -22,10 +24,39 @@ const LOGICAL_NODE_KINDS = new Set([
   'sub-graph-node',
 ]);
 
+const isValidMimeticPrefix = (
+  prefix: string,
+  taxonomy: TTaxonomyModel,
+  catalog: TEffectiveTree['catalog']
+): boolean => {
+  const classification = taxonomy.byPath.get(prefix);
+  const categoryName = prefix.slice(prefix.lastIndexOf('/') + 1);
+  const role = catalog.categoryToRole.get(categoryName);
+  return (
+    classification?.domainKind === 'category' && role?.form === 'fragments'
+  );
+};
+
+const isViolatingFractalBranchName = (
+  directoryName: string,
+  item: TInventory['items'][number],
+  inventory: TInventory,
+  baseDirectory: string
+): boolean => {
+  const parentPath = inventory.items[item.parentId ?? -1]?.path;
+  const parentName =
+    parentPath === '.'
+      ? nodePath.posix.basename(toPosixPath(baseDirectory))
+      : parentPath?.slice(parentPath.lastIndexOf('/') + 1);
+  const scope = parentName?.replace(/^_/u, '');
+  return directoryName !== `_${scope}@shared`;
+};
+
 export function isViolatingDomainName(
   classification: TItemClassification,
   inventory: TInventory,
-  trees: readonly TEffectiveTree[]
+  trees: readonly TEffectiveTree[],
+  baseDirectory: string
 ): boolean {
   if (
     classification.entryKind !== 'directory' ||
@@ -47,11 +78,12 @@ export function isViolatingDomainName(
 
   const { domainKind } = classification;
   if (domainKind === 'fractal-branch') {
-    const parentPath = inventory.items[item.parentId ?? -1]?.path;
-    const scope = parentPath
-      ?.slice(parentPath.lastIndexOf('/') + 1)
-      .replace(/^_/u, '');
-    return directoryName !== `_${scope}@shared`;
+    return isViolatingFractalBranchName(
+      directoryName,
+      item,
+      inventory,
+      baseDirectory
+    );
   }
 
   if (!STANDARD_DOMAIN_KINDS.has(domainKind)) {
@@ -67,18 +99,22 @@ export function isViolatingDomainName(
 export function isViolatingPathFragmentName(
   identifier: string,
   lookupPath: string,
-  mimeticStructures: readonly TEffectiveMimeticStructure[]
+  effectiveTree: TEffectiveTree,
+  taxonomy: TTaxonomyModel
 ): boolean {
   const isKebabCase = KEBAB_CASE_PATTERN.test(identifier);
-  const matchingCandidates = mimeticStructures.flatMap((structure) =>
-    structure.paths
-      .filter(
-        (prefix) => lookupPath === prefix || lookupPath.startsWith(`${prefix}/`)
-      )
-      .map((prefix) => ({
-        prefixLength: prefix.length,
-        structure,
-      }))
+  const matchingCandidates = effectiveTree.mimeticPathStructures.flatMap(
+    (structure) =>
+      structure.paths
+        .filter(
+          (prefix) =>
+            isValidMimeticPrefix(prefix, taxonomy, effectiveTree.catalog) &&
+            (lookupPath === prefix || lookupPath.startsWith(`${prefix}/`))
+        )
+        .map((prefix) => ({
+          prefixLength: prefix.length,
+          structure,
+        }))
   );
   matchingCandidates.sort(
     (left, right) => right.prefixLength - left.prefixLength
@@ -126,11 +162,7 @@ export function isViolatingPathFragmentOrNodeName(
       classification.relationalQualifications.isPathFragment;
     return (
       isPathFragment &&
-      isViolatingPathFragmentName(
-        entryName,
-        path,
-        effectiveTree.mimeticPathStructures
-      )
+      isViolatingPathFragmentName(entryName, path, effectiveTree, taxonomy)
     );
   }
 
@@ -147,7 +179,8 @@ export function isViolatingPathFragmentOrNodeName(
     ? isViolatingPathFragmentName(
         logicalNodeStem,
         parent.path,
-        effectiveTree.mimeticPathStructures
+        effectiveTree,
+        taxonomy
       )
     : !KEBAB_CASE_PATTERN.test(logicalNodeStem);
 }

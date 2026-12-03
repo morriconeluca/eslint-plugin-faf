@@ -29,11 +29,7 @@ export function verifySymbolUniqueness(
       typeof treeOrigin === 'string' ? treeByOrigin.get(treeOrigin) : undefined;
     const record = records.get(classification.path);
 
-    if (
-      tree === undefined ||
-      record === undefined ||
-      record.language !== 'script'
-    ) {
+    if (tree === undefined || record === undefined) {
       continue;
     }
 
@@ -45,7 +41,10 @@ export function verifySymbolUniqueness(
       );
     }
 
-    if (isViolatingSymbolUniqueness(classification, record, tree)) {
+    if (
+      record.language === 'script' &&
+      isViolatingSymbolUniqueness(classification, record, tree)
+    ) {
       outcomes.push(
         createOutcome.symbol('symbol/symbol-uniqueness', {
           element: classification.path,

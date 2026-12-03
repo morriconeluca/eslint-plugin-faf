@@ -7,6 +7,7 @@ import type { TVerificationModel } from '../../_conformity@shared/_types/verific
 import { createOutcome } from '../../../../_src@shared/_utils/create-outcome/index.js';
 import { compareOrdinal } from '../../_conformity@shared/_utils/compare-ordinal/index.js';
 import {
+  collectValidMimeticParentPaths,
   groupChildrenByParentId,
   hasCategoryContentConflict,
   hasLayerCategoryConflict,
@@ -24,11 +25,7 @@ export function verifyExclusiveForms(
     'category',
     'sub-category',
   ]);
-  const mimeticPaths = new Set(
-    model.basis.declarations.trees.flatMap((tree) =>
-      tree.mimeticPathStructures.flatMap((structure) => structure.paths)
-    )
-  );
+  const mimeticPaths = collectValidMimeticParentPaths(model);
   const childrenByParentId = groupChildrenByParentId(
     model.basis.inventory.items
   );

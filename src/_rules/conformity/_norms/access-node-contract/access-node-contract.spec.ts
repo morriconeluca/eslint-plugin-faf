@@ -1264,4 +1264,117 @@ describe('verifyAccessNodeContract', () => {
     ).toBeLessThan(0);
     expect(compareAccessNodeOutcomes(outcomeA, { ...outcomeA })).toBe(0);
   });
+
+  it('rejects export * on Access Node when a value Master only exposes default plus a type-only named export', () => {
+    const base = verificationModel();
+    const fragmentDirectory = makeDirectoryItem(0, 'src/_components/button');
+    const accessItem = makeFileItem(1, 'src/_components/button/index.ts', 0);
+    const masterItem = makeFileItem(
+      2,
+      'src/_components/button/button.component.ts',
+      0
+    );
+
+    const accessClass = makeClassification(1, accessItem.path, 'access-node');
+    const masterClass = makeClassification(2, masterItem.path, 'master-node');
+
+    const masterEdge = makeEdge(
+      accessItem.path,
+      masterItem.path,
+      './button.component.js'
+    );
+
+    const masterRecord = makeRecord(
+      [{ name: 'Button', position: { column: 1, line: 1 }, space: 'value' }],
+      [
+        {
+          exportedName: 'default',
+          isTypeOnly: false,
+          origin: { symbolName: 'Button', type: 'local-symbol' },
+          position: { column: 1, line: 2 },
+        },
+        {
+          exportedName: 'Button',
+          isTypeOnly: true,
+          origin: { symbolName: 'Button', type: 'local-symbol' },
+          position: { column: 1, line: 3 },
+        },
+      ]
+    );
+
+    const starAccessRecord = makeRecord(
+      [],
+      [
+        {
+          exportedName: '*',
+          isTypeOnly: false,
+          origin: { specifier: './button.component.js', type: 'export-all' },
+          position: { column: 1, line: 1 },
+        },
+      ]
+    );
+
+    const buildScenario = (
+      accessRecord: TModuleRecord
+    ): TVerificationModel => ({
+      ...base,
+      basis: {
+        ...base.basis,
+        inventory: {
+          items: [fragmentDirectory, accessItem, masterItem],
+          pathToId: new Map(),
+          realPathToId: new Map(),
+        },
+      },
+      graph: {
+        ...base.graph,
+        edgeMetadata: [masterEdge],
+        edgesBySourcePath: new Map([[accessItem.path, [0]]]),
+      },
+      modules: {
+        ...base.modules,
+        records: new Map([
+          [accessItem.path, accessRecord],
+          [masterItem.path, masterRecord],
+        ]),
+      },
+      taxonomy: {
+        byItemId: new Map([
+          [1, accessClass],
+          [2, masterClass],
+        ]),
+        byPath: new Map([
+          [accessItem.path, accessClass],
+          [masterItem.path, masterClass],
+        ]),
+        classifications: [accessClass, masterClass],
+      },
+    });
+
+    expect(
+      verifyAccessNodeContract(buildScenario(starAccessRecord)).map(
+        (outcome) => outcome.constraint
+      )
+    ).toEqual(['symbol/access-node-master-export']);
+
+    const defaultReExportRecord = makeRecord(
+      [],
+      [
+        {
+          exportedName: 'Button',
+          isTypeOnly: false,
+          origin: {
+            importedName: 'default',
+            specifier: './button.component.js',
+            type: 'imported-binding',
+          },
+          position: { column: 1, line: 1 },
+        },
+      ]
+    );
+
+    expect(
+      verifyAccessNodeContract(buildScenario(defaultReExportRecord))
+    ).toEqual([]);
+  });
 });

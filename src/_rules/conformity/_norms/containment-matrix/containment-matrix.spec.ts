@@ -13,7 +13,6 @@ import type {
 } from './containment-matrix.type.js';
 
 import { verificationModel } from '../_norms@shared/_mocks/verification-model.mock.js';
-import { CONTAINMENT_MATRIX } from './containment-matrix.config.js';
 import { verifyContainmentMatrix } from './containment-matrix.norm.js';
 
 const absentRole = { kind: 'absent' as const, roleName: null };
@@ -292,11 +291,65 @@ const allChildTypes: readonly TDirectChildType[] = [
   'sub-graph-node',
 ];
 
+const EXPECTED_CONTAINMENT_MATRIX: Readonly<
+  Record<TParentDomainType, readonly TDirectChildType[]>
+> = {
+  category: [
+    'category-node',
+    'foreign-domain',
+    'foreign-node',
+    'fractal-branch',
+    'fragment',
+    'sub-category',
+  ],
+  'foreign-domain': ['foreign-domain', 'foreign-node'],
+  'fractal-branch': ['category', 'foreign-domain', 'foreign-node', 'layer'],
+  fragment: [
+    'access-node',
+    'foreign-domain',
+    'foreign-node',
+    'fractal-branch',
+    'fragment-node',
+    'private-category',
+    'sub-graph-node',
+  ],
+  layer: [
+    'category',
+    'foreign-domain',
+    'foreign-node',
+    'fractal-branch',
+    'layer',
+  ],
+  'mimetic-parent-category': [
+    'foreign-domain',
+    'foreign-node',
+    'fractal-branch',
+    'fragment',
+    'path-sub-category',
+  ],
+  'root-fragment': [
+    'foreign-domain',
+    'foreign-node',
+    'fractal-branch',
+    'private-category',
+    'root-fragment',
+    'root-node',
+  ],
+  'root-layer': [
+    'category',
+    'foreign-domain',
+    'foreign-node',
+    'fractal-branch',
+    'layer',
+  ],
+};
+
 describe('verifyContainmentMatrix', () => {
   describe('matrix cells completeness (positive and negative)', () => {
     for (const parentType of allParentTypes) {
       for (const childType of allChildTypes) {
-        const isAdmitted = CONTAINMENT_MATRIX[parentType].includes(childType);
+        const isAdmitted =
+          EXPECTED_CONTAINMENT_MATRIX[parentType].includes(childType);
         const expectation = isAdmitted ? 'admits' : 'rejects';
 
         it(`${expectation} ${childType} under ${parentType}`, () => {
