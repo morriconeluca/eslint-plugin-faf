@@ -905,4 +905,150 @@ export default {
       await fixture.rm();
     }
   });
+
+  it('ignores export assignment syntax in foreign nodes and external files while preserving import verification and logical node checks', async () => {
+    const cleanFixture = await createFixture({
+      'build/helper.cjs': 'module.exports = { ok: true };\n',
+      'external-export.ts': 'const config = { ok: true };\nexport = config;\n',
+      'faf.config.ts': `export default {
+        faf: {
+          locals: [
+            {
+              foreignDomains: ['src/_tooling'],
+              foreignNodes: ['src/standalone.cjs'],
+              roles: [{ category: '_utils', name: 'util' }],
+              rootFragments: [
+                {
+                  path: 'src',
+                  rootNodes: [['main.ts']],
+                },
+              ],
+            },
+          ],
+        },
+      };`,
+      'package.json': packageJson,
+      'postcss.config.cjs':
+        "const helper = require('./build/helper.cjs');\nmodule.exports = { helper, plugins: {} };\n",
+      'src/_tooling/postcss.config.cjs': 'module.exports = { plugins: {} };\n',
+      'src/_tooling/ts-export.ts':
+        'const config = { ok: true };\nexport = config;\n',
+      'src/_utils/secret/index.ts':
+        "export { secret } from './secret.util.js';\n",
+      'src/_utils/secret/secret.util.ts': 'export const secret = 1;\n',
+      'src/main.ts': 'export const main = 1;\n',
+      'src/standalone.cjs': 'exports.value = 1;\n',
+    });
+
+    try {
+      const result = verifyProject({
+        configPath: nodePath.join(cleanFixture.path, 'faf.config.ts'),
+        packageVersion: '0.5.0',
+        workingDirectory: cleanFixture.path,
+      });
+      expect(result.outcomes).toEqual([]);
+    } finally {
+      await cleanFixture.rm();
+    }
+
+    const violationFixture = await createFixture({
+      'external-dynamic.cjs':
+        "const dynamicName = 'x';\nmodule.exports = require(dynamicName);\n",
+      'faf.config.ts': `export default {
+        faf: {
+          locals: [
+            {
+              foreignDomains: ['src/_tooling'],
+              roles: [{ category: '_utils', name: 'util' }],
+              rootFragments: [
+                {
+                  path: 'src',
+                  rootNodes: [['logical.cjs', 'logical-ts.ts']],
+                },
+              ],
+            },
+          ],
+        },
+      };`,
+      'package.json': packageJson,
+      'src/_tooling/dynamic-import.ts':
+        "const target = './x.js';\nconst mod = import(target);\nexport = mod;\n",
+      'src/_tooling/dynamic-require.cjs':
+        "const dynamicName = 'x';\nmodule.exports = require(dynamicName);\n",
+      'src/_tooling/illegal-import.cjs':
+        "module.exports = require('../_utils/secret/index.js');\n",
+      'src/_tooling/unresolved.cjs':
+        "const missing = require('./missing.cjs');\nmodule.exports = missing;\n",
+      'src/_utils/secret/index.ts':
+        "export { secret } from './secret.util.js';\n",
+      'src/_utils/secret/secret.util.ts': 'export const secret = 1;\n',
+      'src/logical-ts.ts': 'const legacy = 1;\nexport = legacy;\n',
+      'src/logical.cjs': 'module.exports = { value: 1 };\n',
+    });
+
+    try {
+      const result = verifyProject({
+        configPath: nodePath.join(violationFixture.path, 'faf.config.ts'),
+        packageVersion: '0.5.0',
+        workingDirectory: violationFixture.path,
+      });
+      const summary = result.outcomes.map((item) => ({
+        constraint: item.outcome.constraint,
+        element: item.outcome.element,
+        message: item.outcome.message,
+      }));
+      expect(summary).toEqual([
+        {
+          constraint: 'unverified/unsupported-syntax',
+          element: 'external-dynamic.cjs',
+          message:
+            "'external-dynamic.cjs' contains unsupported syntax: Unsupported non-literal require call",
+        },
+        {
+          constraint: 'unverified/non-literal-dynamic-import',
+          element: 'src/_tooling/dynamic-import.ts',
+          message:
+            "'src/_tooling/dynamic-import.ts' contains a non-literal dynamic import that cannot be resolved statically",
+        },
+        {
+          constraint: 'unverified/unsupported-syntax',
+          element: 'src/_tooling/dynamic-require.cjs',
+          message:
+            "'src/_tooling/dynamic-require.cjs' contains unsupported syntax: Unsupported non-literal require call",
+        },
+        {
+          constraint: 'dependency/foreign-node-isolation',
+          element: 'src/_tooling/illegal-import.cjs',
+          message:
+            "'src/_tooling/illegal-import.cjs' imports 'src/_utils/secret/index.ts' through '../_utils/secret/index.js': a Foreign Node has no import relation with codebase files",
+        },
+        {
+          constraint: 'dependency/private-category-visibility',
+          element: 'src/_tooling/illegal-import.cjs',
+          message:
+            "'src/_tooling/illegal-import.cjs' imports 'src/_utils/secret/index.ts' through '../_utils/secret/index.js': a Private Category is importable from outside only by the enabled direct Logical Nodes of its parent",
+        },
+        {
+          constraint: 'unverified/unresolved-import',
+          element: 'src/_tooling/unresolved.cjs',
+          message:
+            "'src/_tooling/unresolved.cjs' contains an import that could not be resolved: Cannot find module './missing.cjs'",
+        },
+        {
+          constraint: 'unverified/unsupported-syntax',
+          element: 'src/logical-ts.ts',
+          message:
+            "'src/logical-ts.ts' contains unsupported syntax: TypeScript export assignment (export =) is unsupported",
+        },
+        {
+          constraint: 'unverified/unsupported-syntax',
+          element: 'src/logical.cjs',
+          message:
+            "'src/logical.cjs' contains unsupported syntax: CommonJS export assignment (module.exports / exports) is unsupported",
+        },
+      ]);
+    } finally {
+      await violationFixture.rm();
+    }
+  });
 });

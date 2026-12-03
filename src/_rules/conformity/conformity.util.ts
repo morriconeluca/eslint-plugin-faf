@@ -6,10 +6,14 @@ import type {
   TFAFConfig,
   TFAFSharedConfig,
 } from '../../_src@shared/_types/faf-config.type.js';
-import type { TOutcome } from '../../_src@shared/_utils/create-outcome/index.js';
+import type {
+  TOutcome,
+  TUnverifiedOutcome,
+} from '../../_src@shared/_utils/create-outcome/index.js';
 import type {
   TInventory,
   TProjectBasis,
+  TTaxonomyModel,
   TVerificationModel,
 } from './_conformity@shared/_types/verification-model.type.js';
 import type {
@@ -221,6 +225,40 @@ const excludeExternalConfigItem = (
   return { items, pathToId, realPathToId };
 };
 
+const EXPORT_ASSIGNMENT_UNSUPPORTED_REASONS = new Set([
+  'CommonJS export assignment (module.exports / exports) is unsupported',
+  'TypeScript export assignment (export =) is unsupported',
+]);
+
+const isExportAssignmentIgnoredForElement = (
+  outcome: TUnverifiedOutcome,
+  inventory: TInventory,
+  taxonomy: TTaxonomyModel
+): boolean => {
+  if (
+    outcome.constraint !== 'unverified/unsupported-syntax' ||
+    !EXPORT_ASSIGNMENT_UNSUPPORTED_REASONS.has(outcome.reason)
+  ) {
+    return false;
+  }
+  if (taxonomy.byPath.get(outcome.element)?.nodeKind === 'foreign-node') {
+    return true;
+  }
+  const itemId = inventory.pathToId.get(outcome.element);
+  const item = itemId === undefined ? undefined : inventory.items[itemId];
+  return item === undefined || item.treeOrigin === null;
+};
+
+const filterModuleUnverifiedOutcomes = (
+  outcomes: readonly TUnverifiedOutcome[],
+  inventory: TInventory,
+  taxonomy: TTaxonomyModel
+): readonly TUnverifiedOutcome[] =>
+  outcomes.filter(
+    (outcome) =>
+      !isExportAssignmentIgnoredForElement(outcome, inventory, taxonomy)
+  );
+
 const collectNormOutcomes = (
   model: TVerificationModel
 ): readonly TOutcome[] => [
@@ -368,7 +406,11 @@ export function verifyProject(
       ...taxonomy.outcomes,
       ...hierarchies.outcomes,
       ...surface.outcomes,
-      ...modules.unverifiedOutcomes,
+      ...filterModuleUnverifiedOutcomes(
+        modules.unverifiedOutcomes,
+        basis.inventory,
+        taxonomy.model
+      ),
       ...graph.outcomes,
       ...collectNormOutcomes(model),
     ],

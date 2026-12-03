@@ -1361,6 +1361,85 @@ describe('acceptance: explicit static analysis boundaries without invented FAF n
       ]
     );
   });
+
+  it('allows CommonJS and TypeScript export assignments in foreign nodes and external files while enforcing import boundaries', async () => {
+    await runScenario(
+      {
+        'external-export.ts':
+          'const config = { ok: true };\nexport = config;\n',
+        'postcss.config.cjs': 'module.exports = { plugins: {} };\n',
+        'src/_tooling/legacy-export.ts':
+          'const config = { ok: true };\nexport = config;\n',
+        'src/_tooling/postcss.config.cjs':
+          'module.exports = { plugins: {} };\n',
+        'src/_utils/secret/index.ts':
+          "export { secret } from './secret.util.js';\n",
+        'src/_utils/secret/secret.util.ts': 'export const secret = 1;\n',
+      },
+      {
+        faf: {
+          locals: [
+            {
+              foreignDomains: ['src/_tooling'],
+              roles: [{ category: '_utils', name: 'util' }],
+              rootLayers: ['src'],
+            },
+          ],
+        },
+      },
+      []
+    );
+
+    await runScenario(
+      {
+        'src/_tooling/dynamic-require.cjs':
+          "const dynamicName = 'x';\nmodule.exports = require(dynamicName);\n",
+        'src/_tooling/illegal-import.cjs':
+          "module.exports = require('../_utils/secret/index.js');\n",
+        'src/_utils/secret/index.ts':
+          "export { secret } from './secret.util.js';\n",
+        'src/_utils/secret/secret.util.ts': 'export const secret = 1;\n',
+      },
+      {
+        faf: {
+          locals: [
+            {
+              foreignDomains: ['src/_tooling'],
+              roles: [{ category: '_utils', name: 'util' }],
+              rootLayers: ['src'],
+            },
+          ],
+        },
+      },
+      [
+        {
+          ...makeScenarioMessage({
+            column: 18,
+            constraint: 'unverified/unsupported-syntax',
+            element: 'src/_tooling/dynamic-require.cjs',
+            filePath: 'src/_tooling/dynamic-require.cjs',
+            messageId: 'unverified',
+            predicate:
+              'contains unsupported syntax: Unsupported non-literal require call',
+            reference: 'FAF §4',
+          }),
+          line: 2,
+        },
+        {
+          ...makeDirectEdgeMessage({
+            constraint: 'dependency/foreign-node-isolation',
+            from: 'src/_tooling/illegal-import.cjs',
+            predicate:
+              'a Foreign Node has no import relation with codebase files',
+            reference: 'FAF §4, §6.7',
+            specifier: '../_utils/secret/index.js',
+            to: 'src/_utils/secret/index.ts',
+          }),
+          column: 18,
+        },
+      ]
+    );
+  });
 });
 
 describe('acceptance: distinct blocking outcomes for configuration errors, violations, and unverified checks', () => {
