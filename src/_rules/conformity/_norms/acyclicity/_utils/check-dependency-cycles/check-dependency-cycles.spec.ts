@@ -317,4 +317,51 @@ describe('checkDependencyCycles', () => {
     expect(outcomes).toHaveLength(1);
     expect(outcomes[0]?.cycle[0]?.length).toBe(count + 1);
   });
+
+  it('keeps cross-tree 2-cycle out of intra-tree cycles and exposes hidden intra-tree 3-cycle', () => {
+    const model = createModel({
+      edges: [
+        ['a/1.ts', 'b/1.ts'],
+        ['b/1.ts', 'a/1.ts'],
+        ['a/1.ts', 'a/2.ts'],
+        ['a/2.ts', 'a/3.ts'],
+        ['a/3.ts', 'a/1.ts'],
+      ],
+      files: [
+        ['a/1.ts', 'fragment-node', 'a'],
+        ['a/2.ts', 'fragment-node', 'a'],
+        ['a/3.ts', 'fragment-node', 'a'],
+        ['b/1.ts', 'fragment-node', 'b'],
+      ],
+    });
+    expect(checkDependencyCycles(model)).toEqual([
+      expect.objectContaining({
+        constraint: 'acyclicity/dependency-cycle',
+        cycle: [['a/1.ts', 'a/2.ts', 'a/3.ts', 'a/1.ts']],
+        element: 'a/1.ts',
+      }),
+    ]);
+  });
+
+  it('deterministically selects lexicographically smallest self-loop inside a multi-node SCC', () => {
+    const model = createModel({
+      edges: [
+        ['src/b.ts', 'src/a.ts'],
+        ['src/a.ts', 'src/b.ts'],
+        ['src/b.ts', 'src/b.ts'],
+        ['src/a.ts', 'src/a.ts'],
+      ],
+      files: [
+        ['src/b.ts', 'fragment-node', 'src'],
+        ['src/a.ts', 'fragment-node', 'src'],
+      ],
+    });
+    expect(checkDependencyCycles(model)).toEqual([
+      expect.objectContaining({
+        constraint: 'acyclicity/dependency-cycle',
+        cycle: [['src/a.ts', 'src/a.ts']],
+        element: 'src/a.ts',
+      }),
+    ]);
+  });
 });

@@ -151,7 +151,7 @@ describe('buildDependencyGraphIndex', () => {
     expect(index.nodeCount).toBe(2);
     expect(index.selfLoopSet.has(0)).toBe(true);
     expect(index.adjacency[0]).toEqual([1]);
-    expect(index.revAdjacency[1]).toEqual([0]);
+    expect(index.adjacency[1]).toEqual([]);
   });
 
   it('indexes multiple connected nodes with deduped edges', () => {
@@ -228,5 +228,34 @@ describe('buildDependencyGraphIndex', () => {
     expect(
       index.edgeBySourceAndDestination.get('src/a.ts\0src/b.ts')?.position
     ).toEqual({ column: 1, line: 11 });
+  });
+
+  it('excludes cross-tree edges so intra-tree adjacency stays partitioned per treeOrigin', () => {
+    const index = buildDependencyGraphIndex(
+      createModel({
+        edges: [
+          ['a/1.ts', 'b/1.ts'],
+          ['b/1.ts', 'a/1.ts'],
+          ['a/1.ts', 'a/2.ts'],
+          ['a/2.ts', 'a/3.ts'],
+          ['a/3.ts', 'a/1.ts'],
+        ],
+        files: [
+          ['a/1.ts', 'fragment-node', 'a'],
+          ['a/2.ts', 'fragment-node', 'a'],
+          ['a/3.ts', 'fragment-node', 'a'],
+          ['b/1.ts', 'fragment-node', 'b'],
+        ],
+      })
+    );
+
+    expect(index.logicalPaths).toEqual([
+      'a/1.ts',
+      'a/2.ts',
+      'a/3.ts',
+      'b/1.ts',
+    ]);
+    expect(index.adjacency).toEqual([[1], [2], [0], []]);
+    expect(index.edgeBySourceAndDestination.has('a/1.ts\0b/1.ts')).toBe(false);
   });
 });

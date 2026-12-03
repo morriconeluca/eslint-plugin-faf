@@ -26,6 +26,24 @@ const isPathOrDescendant = (
   candidatePath === declaredPath ||
   candidatePath.startsWith(`${declaredPath}/`);
 
+const isAuthorizedDestination = (
+  destinationPath: string,
+  declaredTarget: string,
+  inventory: TInventory
+): boolean => {
+  if (isPathOrDescendant(destinationPath, declaredTarget)) {
+    return true;
+  }
+  const targetId = inventory.pathToId.get(declaredTarget);
+  const targetItem =
+    targetId === undefined ? undefined : inventory.items[targetId];
+  return (
+    targetItem !== undefined &&
+    targetItem.treeOrigin === null &&
+    isPathOrDescendant(destinationPath, targetItem.realPath)
+  );
+};
+
 export function checkEdgeExternalDependency(
   edge: TEdgeMetadata,
   graph: TDependencyGraph,
@@ -66,7 +84,7 @@ export function checkEdgeExternalDependency(
     pairs.some(
       (pair) =>
         isPathOrDescendant(edge.sourcePath, pair.from) &&
-        isPathOrDescendant(edge.destinationPath, pair.to)
+        isAuthorizedDestination(edge.destinationPath, pair.to, inventory)
     );
   if (isAuthorized) {
     return undefined;

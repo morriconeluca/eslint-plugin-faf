@@ -34,6 +34,19 @@ const createTreeDeclaration = (
   treeDependencyPairs: [],
 });
 
+const createGraphEdges = (edges: readonly (readonly [string, string])[]) =>
+  edges.map(([sourcePath, destinationPath], index) => ({
+    aliasAlternatives: [],
+    aliasUsed: null,
+    destinationPath,
+    importIndex: index,
+    isTypeOnly: false,
+    position: { column: 1, line: index + 1 },
+    sourcePath,
+    specifier: `./${destinationPath}`,
+    syntaxKind: 'side-effect-import' as const,
+  }));
+
 describe('checkRootAuthorizations', () => {
   it('detects unexercised reciprocal root dependency edges', () => {
     const rootFragmentA: TEffectiveRootFragment = {
@@ -105,6 +118,154 @@ describe('checkRootAuthorizations', () => {
     expect(checkRootAuthorizations(model, dependencyCycles)).toEqual([]);
   });
 
+  it('returns empty array when ranked root nodes form an acyclic DAG across root fragments', () => {
+    const rootFragmentA: TEffectiveRootFragment = {
+      dependencyPairs: [{ from: 'src/a/a-high.ts', to: 'src/b/b.ts' }],
+      path: 'src/a',
+      rootNodes: [
+        { name: 'a-low.ts', rank: 0 },
+        { name: 'a-high.ts', rank: 1 },
+      ],
+      subRootFragments: [],
+    };
+    const rootFragmentB: TEffectiveRootFragment = {
+      dependencyPairs: [{ from: 'src/b/b.ts', to: 'src/a/a-low.ts' }],
+      path: 'src/b',
+      rootNodes: [{ name: 'b.ts', rank: 0 }],
+      subRootFragments: [],
+    };
+
+    const base = verificationModel();
+    const model: TVerificationModel = {
+      ...base,
+      basis: {
+        ...base.basis,
+        declarations: {
+          ...base.basis.declarations,
+          trees: [createTreeDeclaration([rootFragmentA, rootFragmentB])],
+        },
+      },
+    };
+
+    expect(checkRootAuthorizations(model, [])).toEqual([]);
+  });
+
+  it('detects cycle induced through intra-fragment rank descent when unexercised and suppresses when exercised even alongside local 2-cycle', () => {
+    const rootFragmentA: TEffectiveRootFragment = {
+      dependencyPairs: [{ from: 'src/a/a-low.ts', to: 'src/b/b.ts' }],
+      path: 'src/a',
+      rootNodes: [
+        { name: 'a-low.ts', rank: 0 },
+        { name: 'a-high.ts', rank: 1 },
+      ],
+      subRootFragments: [],
+    };
+    const rootFragmentB: TEffectiveRootFragment = {
+      dependencyPairs: [{ from: 'src/b/b.ts', to: 'src/c/c.ts' }],
+      path: 'src/b',
+      rootNodes: [{ name: 'b.ts', rank: 0 }],
+      subRootFragments: [],
+    };
+    const rootFragmentC: TEffectiveRootFragment = {
+      dependencyPairs: [{ from: 'src/c/c.ts', to: 'src/a/a-high.ts' }],
+      path: 'src/c',
+      rootNodes: [{ name: 'c.ts', rank: 0 }],
+      subRootFragments: [],
+    };
+
+    const base = verificationModel();
+    const treeDeclaration = createTreeDeclaration([
+      rootFragmentA,
+      rootFragmentB,
+      rootFragmentC,
+    ]);
+
+    const onlyLocalCycleModel: TVerificationModel = {
+      ...base,
+      basis: {
+        ...base.basis,
+        declarations: { ...base.basis.declarations, trees: [treeDeclaration] },
+      },
+      graph: {
+        ...base.graph,
+        edgeMetadata: createGraphEdges([
+          ['src/a/a-high.ts', 'src/a/a-low.ts'],
+          ['src/a/a-low.ts', 'src/a/a-high.ts'],
+        ]),
+      },
+    };
+    expect(checkRootAuthorizations(onlyLocalCycleModel, [])).toEqual([
+      expect.objectContaining({
+        constraint: 'unverified/cyclic-root-authorization',
+        element: 'src/a',
+      }),
+    ]);
+
+    const exercisedCrossCycleModel: TVerificationModel = {
+      ...onlyLocalCycleModel,
+      graph: {
+        ...base.graph,
+        edgeMetadata: createGraphEdges([
+          ['src/a/a-high.ts', 'src/a/a-low.ts'],
+          ['src/a/a-low.ts', 'src/a/a-high.ts'],
+          ['src/a/a-low.ts', 'src/b/b.ts'],
+          ['src/b/b.ts', 'src/c/c.ts'],
+          ['src/c/c.ts', 'src/a/a-high.ts'],
+        ]),
+      },
+    };
+    expect(checkRootAuthorizations(exercisedCrossCycleModel, [])).toEqual([]);
+  });
+
+  it('deduplicates outcomes when multiple distinct root node SCCs share the same minimum fragment path', () => {
+    const rootFragmentA: TEffectiveRootFragment = {
+      dependencyPairs: [
+        { from: 'src/a/one.ts', to: 'src/b/b.ts' },
+        { from: 'src/a/two.ts', to: 'src/c/c.ts' },
+      ],
+      path: 'src/a',
+      rootNodes: [
+        { name: 'one.ts', rank: 0 },
+        { name: 'two.ts', rank: 0 },
+      ],
+      subRootFragments: [],
+    };
+    const rootFragmentB: TEffectiveRootFragment = {
+      dependencyPairs: [{ from: 'src/b/b.ts', to: 'src/a/one.ts' }],
+      path: 'src/b',
+      rootNodes: [{ name: 'b.ts', rank: 0 }],
+      subRootFragments: [],
+    };
+    const rootFragmentC: TEffectiveRootFragment = {
+      dependencyPairs: [{ from: 'src/c/c.ts', to: 'src/a/two.ts' }],
+      path: 'src/c',
+      rootNodes: [{ name: 'c.ts', rank: 0 }],
+      subRootFragments: [],
+    };
+
+    const base = verificationModel();
+    const model: TVerificationModel = {
+      ...base,
+      basis: {
+        ...base.basis,
+        declarations: {
+          ...base.basis.declarations,
+          trees: [
+            createTreeDeclaration([
+              rootFragmentA,
+              rootFragmentB,
+              rootFragmentC,
+            ]),
+          ],
+        },
+      },
+    };
+
+    const outcomes = checkRootAuthorizations(model, []);
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]?.element).toBe('src/a');
+  });
+
   it('returns empty array when root fragment authorizations are acyclic', () => {
     const rootFragmentA: TEffectiveRootFragment = {
       dependencyPairs: [{ from: 'src/a/main.ts', to: 'src/b/main.ts' }],
@@ -148,5 +309,50 @@ describe('checkRootAuthorizations', () => {
     };
 
     expect(checkRootAuthorizations(model, [])).toEqual([]);
+  });
+
+  it('sorts multiple disjoint cyclic root authorization outcomes by fragment path', () => {
+    const rootA: TEffectiveRootFragment = {
+      dependencyPairs: [{ from: 'src/a/main.ts', to: 'src/b/main.ts' }],
+      path: 'src/a',
+      rootNodes: [{ name: 'main.ts', rank: 0 }],
+      subRootFragments: [],
+    };
+    const rootB: TEffectiveRootFragment = {
+      dependencyPairs: [{ from: 'src/b/main.ts', to: 'src/a/main.ts' }],
+      path: 'src/b',
+      rootNodes: [{ name: 'main.ts', rank: 0 }],
+      subRootFragments: [],
+    };
+    const rootC: TEffectiveRootFragment = {
+      dependencyPairs: [{ from: 'src/c/main.ts', to: 'src/d/main.ts' }],
+      path: 'src/c',
+      rootNodes: [{ name: 'main.ts', rank: 0 }],
+      subRootFragments: [],
+    };
+    const rootD: TEffectiveRootFragment = {
+      dependencyPairs: [{ from: 'src/d/main.ts', to: 'src/c/main.ts' }],
+      path: 'src/d',
+      rootNodes: [{ name: 'main.ts', rank: 0 }],
+      subRootFragments: [],
+    };
+
+    const base = verificationModel();
+    const model: TVerificationModel = {
+      ...base,
+      basis: {
+        ...base.basis,
+        declarations: {
+          ...base.basis.declarations,
+          trees: [createTreeDeclaration([rootC, rootD, rootA, rootB])],
+        },
+      },
+    };
+
+    const outcomes = checkRootAuthorizations(model, []);
+    expect(outcomes.map((outcome) => outcome.element)).toEqual([
+      'src/a',
+      'src/c',
+    ]);
   });
 });

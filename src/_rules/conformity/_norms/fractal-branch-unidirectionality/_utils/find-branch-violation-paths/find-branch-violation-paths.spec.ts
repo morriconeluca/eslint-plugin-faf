@@ -340,9 +340,10 @@ describe('findBranchViolationPaths', () => {
       isViolation: (_source, destination) => destination.startsWith('parent/'),
     });
 
-    expect(violations).toHaveLength(2);
-    const toB = violations.find((item) => item.targetVertex === 1);
-    expect(toB?.firstEdge.importIndex).toBe(2);
+    expect(violations).toHaveLength(3);
+    expect(violations.map((item) => item.firstEdge.importIndex)).toEqual([
+      3, 2, 5,
+    ]);
   });
 
   it('finds shortest and lexicographically smallest paths across diamond and cyclic graphs', () => {
@@ -602,10 +603,80 @@ describe('findBranchViolationPaths', () => {
         targetVertex: 2,
       }),
       expect.objectContaining({
+        chain: [innerSource, innerParentTarget, outerParentTarget],
+        sourcePath: innerSource,
+        targetVertex: 3,
+      }),
+      expect.objectContaining({
         chain: [outerSource, innerSource, innerParentTarget, outerParentTarget],
         sourcePath: outerSource,
         targetVertex: 3,
       }),
     ]);
+  });
+
+  it('does not traverse non-traversable intermediate vertices and does not suppress parallel direct violations', () => {
+    const graph = buildGraph(
+      [
+        'branch/start.ts',
+        'branch/foreign.ts',
+        'branch/safe.ts',
+        'parent/main.ts',
+      ],
+      [
+        createEdge('branch/start.ts', 'parent/main.ts', '../parent/main.js', {
+          importIndex: 0,
+          line: 1,
+        }),
+        createEdge('branch/start.ts', 'parent/main.ts', '../parent/main.js', {
+          importIndex: 1,
+          line: 2,
+        }),
+        createEdge('branch/start.ts', 'branch/foreign.ts', './foreign.js', {
+          importIndex: 2,
+          line: 3,
+        }),
+        createEdge('branch/start.ts', 'branch/safe.ts', './safe.js', {
+          importIndex: 3,
+          line: 4,
+        }),
+        createEdge('branch/start.ts', 'branch/safe.ts', './safe.js', {
+          importIndex: 4,
+          line: 5,
+        }),
+        createEdge('branch/foreign.ts', 'parent/main.ts', '../parent/main.js'),
+        createEdge('branch/safe.ts', 'parent/main.ts', '../parent/main.js'),
+      ]
+    );
+
+    const violations = findBranchViolationPaths({
+      candidateSources: [{ depth: 2, path: 'branch/start.ts', vertex: 0 }],
+      graph,
+      isTraversable: (path) => path !== 'branch/foreign.ts',
+      isViolation: (_source, destination) => destination === 'parent/main.ts',
+    });
+
+    expect(violations.map((item) => item.firstEdge.importIndex)).toEqual([
+      0, 1,
+    ]);
+
+    const viaSafeOnly = findBranchViolationPaths({
+      candidateSources: [{ depth: 2, path: 'branch/start.ts', vertex: 0 }],
+      graph: buildGraph(
+        ['branch/start.ts', 'branch/foreign.ts', 'parent/main.ts'],
+        [
+          createEdge('branch/start.ts', 'branch/foreign.ts', './foreign.js'),
+          createEdge(
+            'branch/foreign.ts',
+            'parent/main.ts',
+            '../parent/main.js'
+          ),
+        ]
+      ),
+      isTraversable: (path) => path !== 'branch/foreign.ts',
+      isViolation: (_source, destination) => destination === 'parent/main.ts',
+    });
+
+    expect(viaSafeOnly).toEqual([]);
   });
 });

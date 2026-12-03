@@ -31,8 +31,8 @@ const getFileLogicalNode = (
   }
   const classification = taxonomy.byItemId.get(itemId);
   return classification === undefined ||
-    classification.nodeKind === 'foreign-node' ||
-    classification.nodeKind === 'access-node'
+    classification.nodeKind === null ||
+    classification.nodeKind === 'foreign-node'
     ? undefined
     : item;
 };
@@ -98,6 +98,31 @@ export function buildBranchUnidirectionalityOutcome(
       });
 }
 
+export function canStartFromBranchEdge(
+  sourcePath: string,
+  destinationPath: string,
+  inventory: TInventory,
+  taxonomy: TTaxonomyModel
+): boolean {
+  const sourceId = inventory.pathToId.get(sourcePath);
+  if (
+    sourceId === undefined ||
+    taxonomy.byItemId.get(sourceId)?.nodeKind !== 'access-node'
+  ) {
+    return true;
+  }
+  const destinationId = inventory.pathToId.get(destinationPath);
+  const sourceItem = inventory.items[sourceId];
+  const destinationItem =
+    destinationId === undefined ? undefined : inventory.items[destinationId];
+  return (
+    sourceItem === undefined ||
+    destinationItem === undefined ||
+    sourceItem.parentId === null ||
+    sourceItem.parentId !== destinationItem.parentId
+  );
+}
+
 export function collectBranchCandidateSources(
   graph: TDependencyGraph,
   inventory: TInventory,
@@ -125,20 +150,36 @@ export function collectBranchCandidateSources(
   return candidateSources;
 }
 
+export function getFractalBranchViolationScope(
+  sourcePath: string,
+  destinationPath: string,
+  inventory: TInventory,
+  taxonomy: TTaxonomyModel
+): null | string {
+  if (!isEligibleDestination(destinationPath, inventory, taxonomy)) {
+    return null;
+  }
+  const geometry = describeEdgeGeometry(sourcePath, destinationPath, inventory);
+  return geometry.firstStepSource !== null &&
+    taxonomy.byItemId.get(geometry.firstStepSource.id)?.domainKind ===
+      FRACTAL_BRANCH
+    ? String(geometry.firstStepSource.id)
+    : null;
+}
+
 export function isFractalBranchUnidirectionalityViolation(
   sourcePath: string,
   destinationPath: string,
   inventory: TInventory,
   taxonomy: TTaxonomyModel
 ): boolean {
-  if (!isEligibleDestination(destinationPath, inventory, taxonomy)) {
-    return false;
-  }
-  const geometry = describeEdgeGeometry(sourcePath, destinationPath, inventory);
   return (
-    geometry.firstStepSource !== null &&
-    taxonomy.byItemId.get(geometry.firstStepSource.id)?.domainKind ===
-      FRACTAL_BRANCH
+    getFractalBranchViolationScope(
+      sourcePath,
+      destinationPath,
+      inventory,
+      taxonomy
+    ) !== null
   );
 }
 

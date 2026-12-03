@@ -800,4 +800,151 @@ describe('buildQuotientGraph', () => {
     });
     expect(graph.adjacency).toEqual([[1], []]);
   });
+
+  it('excludes foreign-node, unclassified (nodeKind: null), and directory items from inter-tree quotient graph', () => {
+    const base = verificationModel();
+    const inventoryItems = [
+      {
+        depth: 0,
+        id: 0,
+        isSymlink: false,
+        kind: 'directory' as const,
+        parentId: null,
+        path: 'a',
+        preorderEnd: 2,
+        preorderStart: 0,
+        realPath: '/workspace/a',
+        treeOrigin: 'a',
+      },
+      {
+        depth: 1,
+        id: 1,
+        isSymlink: false,
+        kind: 'file' as const,
+        parentId: 0,
+        path: 'a/foreign.ts',
+        preorderEnd: 1,
+        preorderStart: 1,
+        realPath: '/workspace/a/foreign.ts',
+        treeOrigin: 'a',
+      },
+      {
+        depth: 1,
+        id: 2,
+        isSymlink: false,
+        kind: 'file' as const,
+        parentId: 0,
+        path: 'a/unclassified.ts',
+        preorderEnd: 2,
+        preorderStart: 2,
+        realPath: '/workspace/a/unclassified.ts',
+        treeOrigin: 'a',
+      },
+      {
+        depth: 1,
+        id: 3,
+        isSymlink: false,
+        kind: 'file' as const,
+        parentId: null,
+        path: 'b/entry.ts',
+        preorderEnd: 3,
+        preorderStart: 3,
+        realPath: '/workspace/b/entry.ts',
+        treeOrigin: 'b',
+      },
+    ];
+    const inventory: TInventory = {
+      items: inventoryItems,
+      pathToId: new Map(inventoryItems.map((item) => [item.path, item.id])),
+      realPathToId: new Map(
+        inventoryItems.map((item) => [item.realPath, item.id])
+      ),
+    };
+    const makeClassification = (
+      itemId: number,
+      path: string,
+      nodeKind: 'foreign-node' | 'root-node' | null,
+      entryKind: 'directory' | 'file' = 'file'
+    ) => ({
+      domainKind: null,
+      entryKind,
+      fragmentInternalRank: null,
+      imposedRoleName: null,
+      itemId,
+      nodeKind,
+      path,
+      relationalQualifications: {
+        isParentCategory: false,
+        isPathFragment: false,
+        isPrivateCategory: false,
+        isSubFragment: false,
+        isSubLayer: false,
+        parentFragmentPath: null,
+      },
+      role: { kind: 'absent' as const, roleName: null },
+    });
+    const classifications = [
+      makeClassification(0, 'a', null, 'directory'),
+      makeClassification(1, 'a/foreign.ts', 'foreign-node'),
+      makeClassification(2, 'a/unclassified.ts', null),
+      makeClassification(3, 'b/entry.ts', 'root-node'),
+    ];
+    const model: TVerificationModel = {
+      ...base,
+      basis: {
+        ...base.basis,
+        declarations: {
+          ...base.basis.declarations,
+          trees: [createTreeDeclaration('a'), createTreeDeclaration('b')],
+        },
+        inventory,
+      },
+      graph: {
+        ...base.graph,
+        edgeMetadata: [
+          {
+            aliasAlternatives: [],
+            aliasUsed: null,
+            destinationPath: 'b/entry.ts',
+            importIndex: 0,
+            isTypeOnly: false,
+            position: { column: 1, line: 1 },
+            sourcePath: 'a/foreign.ts',
+            specifier: '../b/entry.js',
+            syntaxKind: 'side-effect-import',
+          },
+          {
+            aliasAlternatives: [],
+            aliasUsed: null,
+            destinationPath: 'b/entry.ts',
+            importIndex: 0,
+            isTypeOnly: false,
+            position: { column: 1, line: 1 },
+            sourcePath: 'a/unclassified.ts',
+            specifier: '../b/entry.js',
+            syntaxKind: 'side-effect-import',
+          },
+          {
+            aliasAlternatives: [],
+            aliasUsed: null,
+            destinationPath: 'b/entry.ts',
+            importIndex: 0,
+            isTypeOnly: false,
+            position: { column: 1, line: 1 },
+            sourcePath: 'a',
+            specifier: '../b/entry.js',
+            syntaxKind: 'side-effect-import',
+          },
+        ],
+      },
+      taxonomy: {
+        byItemId: new Map(classifications.map((c) => [c.itemId, c])),
+        byPath: new Map(classifications.map((c) => [c.path, c])),
+        classifications,
+      },
+    };
+
+    const graph = buildQuotientGraph(model);
+    expect(graph.adjacency).toEqual([[], []]);
+  });
 });
