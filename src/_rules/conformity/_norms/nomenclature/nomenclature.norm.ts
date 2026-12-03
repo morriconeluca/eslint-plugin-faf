@@ -27,14 +27,14 @@ export function verifyNomenclature(
     );
   };
 
-  const { inventory } = model.basis;
+  const { baseDirectory, inventory } = model.basis;
   const { trees } = model.basis.declarations;
   const { taxonomy } = model;
 
   for (const classification of taxonomy.classifications) {
     const isViolation =
       isViolatingPathSubCategoryName(classification) ||
-      isViolatingDomainName(classification, inventory, trees) ||
+      isViolatingDomainName(classification, inventory, trees, baseDirectory) ||
       isViolatingPathFragmentOrNodeName(
         classification,
         taxonomy,

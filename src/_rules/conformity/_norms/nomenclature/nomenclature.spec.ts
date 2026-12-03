@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type {
+  TEffectiveRole,
   TEffectiveTree,
   TInventory,
   TInventoryItem,
@@ -52,11 +53,42 @@ const createInventoryItem = (
   treeOrigin: 'src',
 });
 
+const apisRole: TEffectiveRole = {
+  allowMultipleSymbols: false,
+  category: '_apis',
+  form: 'fragments',
+  implicitExtensions: [],
+  name: 'api',
+  rank: 1,
+};
+
+const pagesRole: TEffectiveRole = {
+  allowMultipleSymbols: false,
+  category: '_pages',
+  form: 'fragments',
+  implicitExtensions: [],
+  name: 'page',
+  rank: 2,
+};
+
+const typesRole: TEffectiveRole = {
+  allowMultipleSymbols: true,
+  category: '_types',
+  form: 'category-nodes',
+  implicitExtensions: [],
+  name: 'type',
+  rank: 0,
+};
+
 const defaultTree: TEffectiveTree = {
   catalog: {
-    categoryToRole: new Map(),
+    categoryToRole: new Map([
+      ['_apis', apisRole],
+      ['_pages', pagesRole],
+      ['_types', typesRole],
+    ]),
     extensionToRole: new Map(),
-    roles: [],
+    roles: [typesRole, apisRole, pagesRole],
     subGraphRoles: [],
     topRank: 1,
   },
@@ -229,6 +261,12 @@ describe('verifyNomenclature', () => {
         path: 'src/_types/userProfile.type.ts',
       }),
       createClassification({
+        domainKind: 'category',
+        entryKind: 'directory',
+        itemId: 7,
+        path: 'src/_apis',
+      }),
+      createClassification({
         domainKind: 'path-sub-category',
         entryKind: 'directory',
         itemId: 4,
@@ -261,14 +299,15 @@ describe('verifyNomenclature', () => {
         1
       ),
       createInventoryItem(3, 'src/_types/userProfile.type.ts', 'file'),
-      createInventoryItem(4, 'src/_apis/_[todoId]', 'directory'),
-      createInventoryItem(5, 'src/_apis/delete-todo', 'directory'),
+      createInventoryItem(4, 'src/_apis/_[todoId]', 'directory', 7),
+      createInventoryItem(5, 'src/_apis/delete-todo', 'directory', 7),
       createInventoryItem(
         6,
         'src/_apis/delete-todo/delete-todo.api.ts',
         'file',
         5
       ),
+      createInventoryItem(7, 'src/_apis', 'directory'),
     ];
     const model = buildModel(classifications, items);
     const outcomes = verifyNomenclature(model);
@@ -458,6 +497,18 @@ describe('verifyNomenclature', () => {
       createClassification({
         domainKind: 'category',
         entryKind: 'directory',
+        itemId: 14,
+        path: 'src/_apis',
+      }),
+      createClassification({
+        domainKind: 'category',
+        entryKind: 'directory',
+        itemId: 15,
+        path: 'src/_pages',
+      }),
+      createClassification({
+        domainKind: 'category',
+        entryKind: 'directory',
         itemId: 99,
         path: 'src/_missing_from_inventory',
       }),
@@ -468,18 +519,20 @@ describe('verifyNomenclature', () => {
       createInventoryItem(2, 'src/_components/_wrong@shared', 'directory', 1),
       createInventoryItem(3, 'src/BadLayer', 'directory'),
       createInventoryItem(4, 'src/_components/BadSub', 'directory', 1),
-      createInventoryItem(5, 'src/_apis/no-underscore', 'directory'),
-      createInventoryItem(6, 'src/_apis/_valid-static', 'directory'),
-      createInventoryItem(7, 'src/_apis/_[valid-param]', 'directory'),
-      createInventoryItem(8, 'src/_apis/get', 'directory'),
+      createInventoryItem(5, 'src/_apis/no-underscore', 'directory', 14),
+      createInventoryItem(6, 'src/_apis/_valid-static', 'directory', 14),
+      createInventoryItem(7, 'src/_apis/_[valid-param]', 'directory', 14),
+      createInventoryItem(8, 'src/_apis/get', 'directory', 14),
       createInventoryItem(9, 'src/_apis/get/index.ts', 'file', 8),
-      createInventoryItem(10, 'src/_pages/ValidPage', 'directory'),
-      createInventoryItem(11, 'src/_pages/valid-page', 'directory'),
+      createInventoryItem(10, 'src/_pages/ValidPage', 'directory', 15),
+      createInventoryItem(11, 'src/_pages/valid-page', 'directory', 15),
       createInventoryItem(12, 'src/_apis/get/get.api.ts', 'file', 8),
       {
         ...createInventoryItem(13, 'missing-tree/BadFile.util.ts', 'file'),
         treeOrigin: 'unknown-origin',
       },
+      createInventoryItem(14, 'src/_apis', 'directory'),
+      createInventoryItem(15, 'src/_pages', 'directory'),
     ];
     const treeWithCustomOrigin: TEffectiveTree = {
       ...defaultTree,
@@ -507,5 +560,165 @@ describe('verifyNomenclature', () => {
       'src/_components/_wrong@shared',
       'src/_pages/ValidPage',
     ]);
+  });
+
+  it('validates Fractal Branch naming against baseDirectory when tree origin is dot', () => {
+    const classifications = [
+      createClassification({
+        domainKind: 'root-layer',
+        entryKind: 'directory',
+        itemId: 0,
+        path: '.',
+      }),
+      createClassification({
+        domainKind: 'fractal-branch',
+        entryKind: 'directory',
+        itemId: 1,
+        path: '_project@shared',
+      }),
+      createClassification({
+        domainKind: 'fractal-branch',
+        entryKind: 'directory',
+        itemId: 2,
+        path: '_.@shared',
+      }),
+    ];
+    const items = [
+      { ...createInventoryItem(0, '.', 'directory'), treeOrigin: '.' },
+      {
+        ...createInventoryItem(1, '_project@shared', 'directory', 0),
+        treeOrigin: '.',
+      },
+      {
+        ...createInventoryItem(2, '_.@shared', 'directory', 0),
+        treeOrigin: '.',
+      },
+    ];
+    const dotTree: TEffectiveTree = {
+      ...defaultTree,
+      originPath: '.',
+    };
+    const baseModel = buildModel(classifications, items);
+    const model: TVerificationModel = {
+      ...baseModel,
+      basis: {
+        ...baseModel.basis,
+        baseDirectory: '/workspace/project',
+        declarations: {
+          ...baseModel.basis.declarations,
+          baseDirectory: '/workspace/project',
+          trees: [dotTree],
+        },
+      },
+    };
+
+    expect(verifyNomenclature(model).map((outcome) => outcome.element)).toEqual(
+      ['_.@shared']
+    );
+
+    const underscoredRoot = createClassification({
+      domainKind: 'root-layer',
+      entryKind: 'directory',
+      itemId: 0,
+      path: '.',
+    });
+    const underscoredBranch = createClassification({
+      domainKind: 'fractal-branch',
+      entryKind: 'directory',
+      itemId: 1,
+      path: '_my_app@shared',
+    });
+    const underscoredBaseModel: TVerificationModel = {
+      ...model,
+      basis: {
+        ...model.basis,
+        baseDirectory: 'C:\\workspace\\_my_app',
+        inventory: {
+          items: [
+            { ...createInventoryItem(0, '.', 'directory'), treeOrigin: '.' },
+            {
+              ...createInventoryItem(1, '_my_app@shared', 'directory', 0),
+              treeOrigin: '.',
+            },
+          ],
+          pathToId: new Map([
+            ['.', 0],
+            ['_my_app@shared', 1],
+          ]),
+          realPathToId: new Map(),
+        },
+      },
+      taxonomy: {
+        byItemId: new Map([
+          [0, underscoredRoot],
+          [1, underscoredBranch],
+        ]),
+        byPath: new Map([
+          ['.', underscoredRoot],
+          ['_my_app@shared', underscoredBranch],
+        ]),
+        classifications: [underscoredRoot, underscoredBranch],
+      },
+    };
+    expect(verifyNomenclature(underscoredBaseModel)).toEqual([]);
+  });
+
+  it('ignores invalid mimeticPathStructures on Sub-Categories or Category-Nodes Categories', () => {
+    const classifications = [
+      createClassification({
+        domainKind: 'category',
+        entryKind: 'directory',
+        itemId: 0,
+        path: 'src/_types',
+      }),
+      createClassification({
+        domainKind: 'fragment',
+        entryKind: 'directory',
+        itemId: 1,
+        path: 'src/_types/user-item',
+        relationalQualifications: { ...qualifications, isPathFragment: true },
+      }),
+      createClassification({
+        domainKind: 'sub-category',
+        entryKind: 'directory',
+        itemId: 2,
+        path: 'src/_components/_atoms',
+      }),
+      createClassification({
+        domainKind: 'fragment',
+        entryKind: 'directory',
+        itemId: 3,
+        path: 'src/_components/_atoms/button',
+        relationalQualifications: { ...qualifications, isPathFragment: true },
+      }),
+    ];
+    const items = [
+      createInventoryItem(0, 'src/_types', 'directory'),
+      createInventoryItem(1, 'src/_types/user-item', 'directory', 0),
+      createInventoryItem(2, 'src/_components/_atoms', 'directory'),
+      createInventoryItem(3, 'src/_components/_atoms/button', 'directory', 2),
+    ];
+    const treeWithInvalidMimetics: TEffectiveTree = {
+      ...defaultTree,
+      mimeticPathStructures: [
+        {
+          actions: ['get'],
+          paths: ['src/_types', 'src/_components/_atoms'],
+        },
+      ],
+    };
+    const baseModel = buildModel(classifications, items);
+    const model: TVerificationModel = {
+      ...baseModel,
+      basis: {
+        ...baseModel.basis,
+        declarations: {
+          ...baseModel.basis.declarations,
+          trees: [treeWithInvalidMimetics],
+        },
+      },
+    };
+
+    expect(verifyNomenclature(model)).toEqual([]);
   });
 });

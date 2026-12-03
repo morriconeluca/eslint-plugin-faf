@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type {
   TEffectiveDeclarations,
+  TEffectiveRole,
   TEntryKind,
   TInventory,
   TInventoryItem,
@@ -79,15 +80,44 @@ const buildModel = (
     classifications,
   };
 
+  const apisRole: TEffectiveRole = {
+    allowMultipleSymbols: false,
+    category: '_apis',
+    form: 'fragments',
+    implicitExtensions: [],
+    name: 'api',
+    rank: 1,
+  };
+  const componentsRole: TEffectiveRole = {
+    allowMultipleSymbols: false,
+    category: '_components',
+    form: 'fragments',
+    implicitExtensions: [],
+    name: 'component',
+    rank: 2,
+  };
+  const typesRole: TEffectiveRole = {
+    allowMultipleSymbols: true,
+    category: '_types',
+    form: 'category-nodes',
+    implicitExtensions: [],
+    name: 'type',
+    rank: 0,
+  };
+
   const declarations: TEffectiveDeclarations = {
     aliases: [],
     baseDirectory: '/project',
     trees: [
       {
         catalog: {
-          categoryToRole: new Map(),
+          categoryToRole: new Map([
+            ['_apis', apisRole],
+            ['_components', componentsRole],
+            ['_types', typesRole],
+          ]),
           extensionToRole: new Map(),
-          roles: [],
+          roles: [typesRole, apisRole, componentsRole],
           subGraphRoles: [],
           topRank: 20,
         },
@@ -1370,6 +1400,115 @@ describe('verifyExclusiveForms', () => {
       expect(outcomes).toHaveLength(1);
       expect(outcomes[0]?.constraint).toBe('classification/exclusive-forms');
       expect(outcomes[0]?.element).toBe('src/_apis');
+    });
+
+    it('does not suppress exclusive-forms when mimeticPathStructures targets a Category of Category Nodes', () => {
+      const model = buildModel(
+        [
+          {
+            domainKind: 'root-layer',
+            id: 0,
+            kind: 'directory',
+            parentId: null,
+            path: 'src',
+          },
+          {
+            domainKind: 'category',
+            id: 1,
+            kind: 'directory',
+            parentId: 0,
+            path: 'src/_types',
+          },
+          {
+            domainKind: 'sub-category',
+            id: 2,
+            kind: 'directory',
+            parentId: 1,
+            path: 'src/_types/_dtos',
+          },
+          {
+            id: 3,
+            kind: 'file',
+            nodeKind: 'category-node',
+            parentId: 1,
+            path: 'src/_types/user.type.ts',
+          },
+        ],
+        ['src/_types']
+      );
+      const outcomes = verifyExclusiveForms(model);
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0]?.constraint).toBe('classification/exclusive-forms');
+      expect(outcomes[0]?.element).toBe('src/_types');
+    });
+
+    it('does not suppress exclusive-forms when mimeticPathStructures targets a Sub-Category or uncataloged Category', () => {
+      const model = buildModel(
+        [
+          {
+            domainKind: 'root-layer',
+            id: 0,
+            kind: 'directory',
+            parentId: null,
+            path: 'src',
+          },
+          {
+            domainKind: 'category',
+            id: 1,
+            kind: 'directory',
+            parentId: 0,
+            path: 'src/_components',
+          },
+          {
+            domainKind: 'sub-category',
+            id: 2,
+            kind: 'directory',
+            parentId: 1,
+            path: 'src/_components/_atoms',
+          },
+          {
+            domainKind: 'sub-category',
+            id: 3,
+            kind: 'directory',
+            parentId: 2,
+            path: 'src/_components/_atoms/_nested',
+          },
+          {
+            domainKind: 'fragment',
+            id: 4,
+            kind: 'directory',
+            parentId: 2,
+            path: 'src/_components/_atoms/button',
+          },
+          {
+            domainKind: 'category',
+            id: 5,
+            kind: 'directory',
+            parentId: 0,
+            path: 'src/_unknowns',
+          },
+          {
+            domainKind: 'sub-category',
+            id: 6,
+            kind: 'directory',
+            parentId: 5,
+            path: 'src/_unknowns/_nested',
+          },
+          {
+            domainKind: 'fragment',
+            id: 7,
+            kind: 'directory',
+            parentId: 5,
+            path: 'src/_unknowns/widget',
+          },
+        ],
+        ['src/_components/_atoms', 'src/_unknowns']
+      );
+      const outcomes = verifyExclusiveForms(model);
+      expect(outcomes.map((outcome) => outcome.element)).toEqual([
+        'src/_components/_atoms',
+        'src/_unknowns',
+      ]);
     });
   });
 

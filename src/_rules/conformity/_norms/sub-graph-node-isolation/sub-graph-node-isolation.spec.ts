@@ -439,4 +439,199 @@ describe('verifySubGraphNodeIsolation', () => {
 
     expect(verifySubGraphNodeIsolation(model)).toEqual([]);
   });
+
+  it('isolates misplaced Logical Nodes with explicit Sub-Graph Role while ignoring external consumers and Foreign Nodes', () => {
+    const base = buildTestModel([]);
+    const misplacedSpecItem: TInventoryItem = {
+      depth: 2,
+      id: 16,
+      isSymlink: false,
+      kind: 'file',
+      parentId: 0,
+      path: 'src/_types/user.spec.ts',
+      preorderEnd: 16,
+      preorderStart: 16,
+      realPath: 'src/_types/user.spec.ts',
+      treeOrigin: 'src',
+    };
+    const misplacedSpecClass: TItemClassification = {
+      domainKind: null,
+      entryKind: 'file',
+      fragmentInternalRank: null,
+      imposedRoleName: 'type',
+      itemId: 16,
+      nodeKind: 'unauthorized-logical-node',
+      path: 'src/_types/user.spec.ts',
+      relationalQualifications: {
+        isParentCategory: false,
+        isPathFragment: false,
+        isPrivateCategory: false,
+        isSubFragment: false,
+        isSubLayer: false,
+        parentFragmentPath: null,
+      },
+      role: { kind: 'explicit', roleName: 'spec' },
+    };
+    const misplacedUtilItem: TInventoryItem = {
+      depth: 2,
+      id: 17,
+      isSymlink: false,
+      kind: 'file',
+      parentId: 0,
+      path: 'src/_types/helper.util.ts',
+      preorderEnd: 17,
+      preorderStart: 17,
+      realPath: 'src/_types/helper.util.ts',
+      treeOrigin: 'src',
+    };
+    const misplacedUtilClass: TItemClassification = {
+      ...misplacedSpecClass,
+      itemId: 17,
+      path: 'src/_types/helper.util.ts',
+      role: { kind: 'explicit', roleName: 'util' },
+    };
+    const foreignSpecItem: TInventoryItem = {
+      depth: 1,
+      id: 18,
+      isSymlink: false,
+      kind: 'file',
+      parentId: 0,
+      path: 'src/tool.spec.ts',
+      preorderEnd: 18,
+      preorderStart: 18,
+      realPath: 'src/tool.spec.ts',
+      treeOrigin: 'src',
+    };
+    const foreignSpecClass: TItemClassification = {
+      ...misplacedSpecClass,
+      itemId: 18,
+      nodeKind: 'foreign-node',
+      path: 'src/tool.spec.ts',
+      role: { kind: 'explicit', roleName: 'spec' },
+    };
+    const externalConsumerItem: TInventoryItem = {
+      depth: 0,
+      id: 19,
+      isSymlink: false,
+      kind: 'file',
+      parentId: null,
+      path: 'consumer.ts',
+      preorderEnd: 19,
+      preorderStart: 19,
+      realPath: 'consumer.ts',
+      treeOrigin: null,
+    };
+    const externalConsumerClass: TItemClassification = {
+      ...misplacedSpecClass,
+      itemId: 19,
+      nodeKind: 'root-node',
+      path: 'consumer.ts',
+      role: { kind: 'absent', roleName: null },
+    };
+
+    const items = [
+      ...base.basis.inventory.items,
+      misplacedSpecItem,
+      misplacedUtilItem,
+      foreignSpecItem,
+      externalConsumerItem,
+    ];
+    const pathToId = new Map(base.basis.inventory.pathToId);
+    pathToId.set(misplacedSpecItem.path, misplacedSpecItem.id);
+    pathToId.set(misplacedUtilItem.path, misplacedUtilItem.id);
+    pathToId.set(foreignSpecItem.path, foreignSpecItem.id);
+    pathToId.set(externalConsumerItem.path, externalConsumerItem.id);
+
+    const byItemId = new Map(base.taxonomy.byItemId);
+    byItemId.set(16, misplacedSpecClass);
+    byItemId.set(17, misplacedUtilClass);
+    byItemId.set(18, foreignSpecClass);
+    byItemId.set(19, externalConsumerClass);
+
+    const byPath = new Map(base.taxonomy.byPath);
+    byPath.set(misplacedSpecItem.path, misplacedSpecClass);
+    byPath.set(misplacedUtilItem.path, misplacedUtilClass);
+    byPath.set(foreignSpecItem.path, foreignSpecClass);
+    byPath.set(externalConsumerItem.path, externalConsumerClass);
+
+    const model: TVerificationModel = {
+      ...base,
+      basis: {
+        ...base.basis,
+        declarations: {
+          ...base.basis.declarations,
+          trees: [
+            {
+              catalog: {
+                categoryToRole: new Map(),
+                extensionToRole: new Map(),
+                roles: [],
+                subGraphRoles: ['spec', 'story'],
+                topRank: 10,
+              },
+              externalDependencyPairs: [],
+              foreignDomains: [],
+              foreignNodes: { families: [], individualPaths: [] },
+              horizontalHierarchies: [],
+              horizontalHierarchyModels: [],
+              mimeticPathStructures: [],
+              originKind: 'root-layer',
+              originPath: 'src',
+              publicRootNodes: [],
+              rootFragments: [],
+              treeDependencyPairs: [],
+            },
+          ],
+        },
+        inventory: {
+          ...base.basis.inventory,
+          items,
+          pathToId,
+        },
+      },
+      graph: {
+        ...base.graph,
+        edgeMetadata: [
+          createEdge(
+            'src/main.ts',
+            'src/_types/user.spec.ts',
+            './_types/user.spec.js',
+            0
+          ),
+          createEdge(
+            'src/main.ts',
+            'src/_types/helper.util.ts',
+            './_types/helper.util.js',
+            1
+          ),
+          createEdge('src/main.ts', 'src/tool.spec.ts', './tool.spec.js', 2),
+          createEdge(
+            'consumer.ts',
+            'src/_components/table/table.spec.ts',
+            './src/_components/table/table.spec.js',
+            0
+          ),
+        ],
+      },
+      taxonomy: {
+        byItemId,
+        byPath,
+        classifications: [
+          ...base.taxonomy.classifications,
+          misplacedSpecClass,
+          misplacedUtilClass,
+          foreignSpecClass,
+          externalConsumerClass,
+        ],
+      },
+    };
+
+    const outcomes = verifySubGraphNodeIsolation(model);
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]?.element).toBe('src/main.ts');
+    expect(outcomes[0]?.family).toBe('dependency');
+    if (outcomes[0]?.family === 'dependency') {
+      expect(outcomes[0].to).toBe('src/_types/user.spec.ts');
+    }
+  });
 });

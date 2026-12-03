@@ -129,11 +129,15 @@ const isMasterReExported = (
     return true;
   }
 
-  const masterSymbolExports = masterRecord.exports.filter(
-    (moduleExport) =>
+  const isMasterValue = masterSymbol.space === 'value';
+  const masterSymbolExports = masterRecord.exports.filter((moduleExport) => {
+    const isMatchingLocalSymbol =
       moduleExport.origin.type === 'local-symbol' &&
-      moduleExport.origin.symbolName === masterSymbol.name
-  );
+      moduleExport.origin.symbolName === masterSymbol.name;
+    return (
+      isMatchingLocalSymbol && (!isMasterValue || !moduleExport.isTypeOnly)
+    );
+  });
   if (masterSymbolExports.length === 0) {
     return true;
   }
@@ -144,7 +148,6 @@ const isMasterReExported = (
   const hasNamedMasterExport = [...exportedFromMasterNames].some(
     (name) => name !== 'default'
   );
-  const isMasterValue = masterSymbol.space === 'value';
 
   const localDestinationsBySpecifier = new Map<string, string>();
   for (const edge of accessEdges) {
