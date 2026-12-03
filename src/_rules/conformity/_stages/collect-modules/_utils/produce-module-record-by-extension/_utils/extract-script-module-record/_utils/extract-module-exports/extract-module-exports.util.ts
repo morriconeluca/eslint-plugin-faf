@@ -46,6 +46,7 @@ export function extractModuleExports(
 
   const exports: TModuleExport[] = [];
   const seenExportNames = new Set<string>();
+  let hasDefaultExport = false;
 
   const processStatement = (statement: Statement): void => {
     if (statement.type === 'ExportNamedDeclaration') {
@@ -73,11 +74,13 @@ export function extractModuleExports(
       return;
     }
 
-    if (statement.type === 'ExportDefaultDeclaration') {
-      exports.push(
-        extractDefaultExport(statement, rootSymbols, importedBindings, locator)
-      );
+    if (hasDefaultExport || statement.type !== 'ExportDefaultDeclaration') {
+      return;
     }
+    hasDefaultExport = true;
+    exports.push(
+      extractDefaultExport(statement, rootSymbols, importedBindings, locator)
+    );
   };
 
   for (const statement of body) {

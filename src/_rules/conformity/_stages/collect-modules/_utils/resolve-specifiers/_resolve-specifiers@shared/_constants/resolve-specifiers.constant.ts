@@ -32,6 +32,9 @@ export const RESOLVER_OPTIONS = {
     '.cjs',
     '.json',
     '.css',
+    '.scss',
+    '.sass',
+    '.less',
   ],
   importsFields: [['imports']],
 };

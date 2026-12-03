@@ -523,7 +523,11 @@ describe('collectModules', () => {
     }
   });
 
-  it('selects sorted unique POSIX paths of Tree files only', () => {
+  it('selects sorted unique POSIX paths of non-symlink Tree files only', () => {
+    const symlinkItem: TInventoryItem = {
+      ...typedItem('src/link.ts', 'file', 'src'),
+      isSymlink: true,
+    };
     const inventory: TInventory = {
       items: [
         typedItem('src/z.ts', 'file', 'src'),
@@ -532,6 +536,7 @@ describe('collectModules', () => {
         typedItem('src\\b.ts', 'file', 'src'),
         typedItem('src/z.ts', 'file', 'src'),
         typedItem('src/a.ts', 'file', 'src'),
+        symlinkItem,
       ],
       pathToId: new Map<string, number>(),
       realPathToId: new Map<string, number>(),

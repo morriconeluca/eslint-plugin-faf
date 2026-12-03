@@ -163,5 +163,29 @@ describe('collectStatementSymbols', () => {
       'declare module "pkg" {}'
     );
     expect(emptyOrAmbientNamespace).toEqual([]);
+
+    expect(
+      parseAndCollectStatement('namespace A.B { export const x = 1; }')
+    ).toEqual([
+      { name: 'A', position: { column: 11, line: 1 }, space: 'value' },
+    ]);
+
+    expect(
+      parseAndCollectStatement('module Foo { export const x = 1; }')
+    ).toEqual([
+      { name: 'Foo', position: { column: 8, line: 1 }, space: 'value' },
+    ]);
+
+    expect(
+      parseAndCollectStatement(
+        'namespace N { export declare function f(): void; }'
+      )
+    ).toEqual([
+      { name: 'N', position: { column: 11, line: 1 }, space: 'value' },
+    ]);
+
+    expect(
+      parseAndCollectStatement('declare global { const x: number; }')
+    ).toEqual([]);
   });
 });

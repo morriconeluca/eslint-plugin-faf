@@ -27,7 +27,7 @@ export function collectUnvisitedLocalPaths(
 export function selectTreeFilePaths(inventory: TInventory): readonly string[] {
   const paths = new Set<string>();
   for (const item of inventory.items) {
-    if (item.kind === 'file' && item.treeOrigin !== null) {
+    if (item.kind === 'file' && item.treeOrigin !== null && !item.isSymlink) {
       paths.add(toPosixPath(item.path));
     }
   }

@@ -145,4 +145,61 @@ describe('extractDefaultDeclaration', () => {
       { name: 'default', position: { column: 16, line: 1 }, space: 'value' },
     ]);
   });
+
+  it('handles TSDeclareFunction default overloads and TSInterfaceDeclaration default export', () => {
+    const namedOverloadCode =
+      'export default function foo(x: string): string;\nexport default function foo(x: unknown): unknown { return x; }';
+    const namedResult = parseSync('test.ts', namedOverloadCode, {
+      lang: 'ts',
+      sourceType: 'module',
+    });
+    const namedSymbols: TRootSymbol[] = [];
+    const namedSeen = new Set<string>();
+    const namedLocator = createSourceLocator(namedOverloadCode);
+    for (const statement of namedResult.program.body) {
+      if (statement.type === 'ExportDefaultDeclaration') {
+        extractDefaultDeclaration(
+          statement,
+          namedLocator,
+          namedSymbols,
+          namedSeen,
+          new Set()
+        );
+      }
+    }
+    expect(namedSymbols).toEqual([
+      { name: 'foo', position: { column: 25, line: 1 }, space: 'value' },
+    ]);
+
+    const anonOverloadCode =
+      'export default function (x: string): string;\nexport default function (x: unknown): unknown { return x; }';
+    const anonResult = parseSync('test.ts', anonOverloadCode, {
+      lang: 'ts',
+      sourceType: 'module',
+    });
+    const anonSymbols: TRootSymbol[] = [];
+    const anonSeen = new Set<string>();
+    const anonLocator = createSourceLocator(anonOverloadCode);
+    for (const statement of anonResult.program.body) {
+      if (statement.type === 'ExportDefaultDeclaration') {
+        extractDefaultDeclaration(
+          statement,
+          anonLocator,
+          anonSymbols,
+          anonSeen,
+          new Set()
+        );
+      }
+    }
+    expect(anonSymbols).toEqual([
+      { name: 'default', position: { column: 1, line: 1 }, space: 'value' },
+    ]);
+
+    const ifaceSymbols = parseAndExtractDefault(
+      'export default interface Foo {}'
+    );
+    expect(ifaceSymbols).toEqual([
+      { name: 'Foo', position: { column: 26, line: 1 }, space: 'type' },
+    ]);
+  });
 });

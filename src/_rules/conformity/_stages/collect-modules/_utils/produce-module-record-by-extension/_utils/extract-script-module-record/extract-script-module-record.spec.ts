@@ -600,6 +600,32 @@ describe('extractScriptModuleRecord', () => {
       expect(record.imports[0]?.isTypeOnly).toBe(true);
     });
 
+    it('extracts export import = require as import and imported-binding re-export without introducing a symbol', () => {
+      const code = "export import a = require('./mod');";
+      const record = extractScriptModuleRecord('test.ts', code);
+      expect(record.symbols).toEqual([]);
+      expect(record.imports).toEqual([
+        {
+          isTypeOnly: false,
+          kind: 'typescript-require-import',
+          position: { column: 1, line: 1 },
+          specifier: './mod',
+        },
+      ]);
+      expect(record.exports).toEqual([
+        {
+          exportedName: 'a',
+          isTypeOnly: false,
+          origin: {
+            importedName: '=',
+            specifier: './mod',
+            type: 'imported-binding',
+          },
+          position: { column: 8, line: 1 },
+        },
+      ]);
+    });
+
     it('extracts combined import with default and named specifiers as named-import', () => {
       const code = "import a, { b } from './mod';";
       const record = extractScriptModuleRecord('test.ts', code);
@@ -778,10 +804,6 @@ describe('extractScriptModuleRecord', () => {
       expect(record.imports).toHaveLength(2);
       expect(record.unsupportedSyntaxes).toHaveLength(0);
       expect(elapsedMilliseconds).toBeGreaterThan(0);
-
-      console.log(
-        `[Performance Test] 2,000 lines extracted in: ${elapsedMilliseconds.toFixed(2)} ms`
-      );
     });
 
     it('infers typescript language when path contains no extension dot', () => {

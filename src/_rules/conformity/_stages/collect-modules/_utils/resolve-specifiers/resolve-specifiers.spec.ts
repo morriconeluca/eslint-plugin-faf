@@ -1151,7 +1151,7 @@ describe('resolveSpecifiers', () => {
     }
   });
 
-  it('skips discordance check for absolute specifiers', async () => {
+  it('detects discordance when an undeclared tsconfig paths virtual slash alias is imported', async () => {
     const fixture = await createFixture({
       'src/target.ts': 'export const target = 1;',
       'tsconfig.json': JSON.stringify({
@@ -1171,8 +1171,9 @@ describe('resolveSpecifiers', () => {
         createImport('/virtual/target.js'),
       ]);
       expect(result[0]?.target).toEqual({
-        path: 'src/target.ts',
-        type: 'local-file',
+        reason:
+          'Path alias resolution falls outside the declared alias targets',
+        type: 'unresolved',
       });
     } finally {
       await fixture.rm();
@@ -1391,6 +1392,89 @@ describe('resolveSpecifiers', () => {
       });
     } finally {
       await fixture.rm();
+    }
+  });
+
+  it('resolves standalone common.aliases subpaths without tsconfig.json, strips #fragment, and rejects exact alias without suffix', async () => {
+    const fixture = await createFixture({
+      'src/_src@shared/_styles/icons.svg': '<svg id="arrow"/>\n',
+      'src/_src@shared/_types/a.type.ts': 'export type TA = string;\n',
+      'src/main.ts': '',
+    });
+
+    try {
+      const aliases: readonly TEffectivePathAlias[] = [
+        {
+          prefix: '#shared',
+          source: 'common.aliases',
+          targets: ['src/_src@shared'],
+        },
+      ];
+
+      const resolver = resolveSpecifiers(fixture.path, aliases);
+      const results = resolver('src/main.ts', [
+        createImport('#shared/_types/a.type.js'),
+        createImport('#shared/_styles/icons.svg#arrow', 'css-url'),
+        createImport('#shared'),
+      ]);
+
+      expect(results[0]?.target).toEqual({
+        path: 'src/_src@shared/_types/a.type.ts',
+        type: 'local-file',
+      });
+      expect(results[1]?.target).toEqual({
+        path: 'src/_src@shared/_styles/icons.svg',
+        type: 'local-file',
+      });
+      expect(results[2]?.target.type).toBe('unresolved');
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('ignores tsconfig.json directory and falls back to noTsconfigResolver for relative imports when tsconfig.json is malformed', async () => {
+    const directoryFixture = await createFixture({
+      'src/dep.ts': 'export const dep = 1;\n',
+      'src/main.ts': '',
+      'tsconfig.json/nested.json': '{}',
+    });
+
+    try {
+      const resolver = resolveSpecifiers(directoryFixture.path, []);
+      const results = resolver('src/main.ts', [createImport('./dep.js')]);
+      expect(results[0]?.target).toEqual({
+        path: 'src/dep.ts',
+        type: 'local-file',
+      });
+    } finally {
+      await directoryFixture.rm();
+    }
+
+    const malformedFixture = await createFixture({
+      'src/dep.ts': 'export const dep = 1;\n',
+      'src/main.ts': '',
+      'src/reset.scss': 'body {}\n',
+      'tsconfig.json': '{ invalid json',
+    });
+
+    try {
+      const resolver = resolveSpecifiers(malformedFixture.path, []);
+      const results = resolver('src/main.ts', [
+        createImport('./dep.js'),
+        createImport('reset', 'css-at-import'),
+        createImport('@missing/pkg'),
+      ]);
+      expect(results[0]?.target).toEqual({
+        path: 'src/dep.ts',
+        type: 'local-file',
+      });
+      expect(results[1]?.target).toEqual({
+        path: 'src/reset.scss',
+        type: 'local-file',
+      });
+      expect(results[2]?.target.type).toBe('unresolved');
+    } finally {
+      await malformedFixture.rm();
     }
   });
 });

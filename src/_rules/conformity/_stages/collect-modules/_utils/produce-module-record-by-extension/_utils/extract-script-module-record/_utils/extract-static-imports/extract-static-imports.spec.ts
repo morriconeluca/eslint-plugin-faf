@@ -61,6 +61,41 @@ describe('extractStaticImports', () => {
     expect(bindingMap.size).toBe(0);
   });
 
+  it('extracts export import = require as typescript-require-import and records binding', () => {
+    const valueCode = "export import mod = require('./mod.js');";
+    const valueResult = parseAndExtract(valueCode);
+    expect(valueResult.staticImports).toEqual([
+      {
+        isTypeOnly: false,
+        kind: 'typescript-require-import',
+        position: { column: 1, line: 1 },
+        specifier: './mod.js',
+      },
+    ]);
+    expect(valueResult.bindingMap.get('mod')).toMatchObject({
+      importedName: 'default',
+      isTypeOnly: false,
+      localName: 'mod',
+      specifier: './mod.js',
+    });
+
+    const typeCode = "export import type modType = require('./types.js');";
+    const typeResult = parseAndExtract(typeCode);
+    expect(typeResult.staticImports).toEqual([
+      {
+        isTypeOnly: true,
+        kind: 'typescript-require-import',
+        position: { column: 1, line: 1 },
+        specifier: './types.js',
+      },
+    ]);
+    expect(typeResult.bindingMap.get('modType')?.isTypeOnly).toBe(true);
+
+    const internalExport = parseAndExtract('export import ns = Foo.Bar;');
+    expect(internalExport.staticImports).toHaveLength(0);
+    expect(internalExport.bindingMap.size).toBe(0);
+  });
+
   it.each([
     {
       code: "export { foo, bar } from './source.js';",

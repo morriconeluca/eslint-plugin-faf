@@ -43,16 +43,28 @@ export function collectRecordUnverifiedOutcomes(
       reason: syntax.description,
     });
 
+  const hasUnsupportedSyntaxAt = (
+    importItem: TModuleImport | undefined
+  ): boolean =>
+    importItem !== undefined &&
+    importItem.specifier === null &&
+    record.unsupportedSyntaxes.some(
+      (syntax) =>
+        syntax.position.line === importItem.position.line &&
+        syntax.position.column === importItem.position.column
+    );
+
   const outcomes: TUnverifiedOutcome[] = [];
   for (const resolution of resolutions) {
-    if (resolution.target.type !== 'unresolved') {
+    const importItem = record.imports[resolution.importIndex];
+    if (
+      resolution.target.type !== 'unresolved' ||
+      hasUnsupportedSyntaxAt(importItem)
+    ) {
       continue;
     }
     outcomes.push(
-      unresolvedImportOutcome(
-        resolution.target.reason,
-        record.imports[resolution.importIndex]
-      )
+      unresolvedImportOutcome(resolution.target.reason, importItem)
     );
   }
   for (const syntax of record.unsupportedSyntaxes) {

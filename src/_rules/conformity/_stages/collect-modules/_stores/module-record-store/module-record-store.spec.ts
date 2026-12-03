@@ -10,7 +10,10 @@ import type {
 } from '../../../../_conformity@shared/_types/verification-model.type.js';
 
 import { toPosixPath } from '../../../../../../_src@shared/_utils/to-posix-path/index.js';
-import { MODULE_RECORD_CACHE_SCHEMA_VERSION } from './module-record-store.constant.js';
+import {
+  MAX_IN_MEMORY_CACHE_ENTRIES,
+  MODULE_RECORD_CACHE_SCHEMA_VERSION,
+} from './module-record-store.constant.js';
 import { moduleRecordStore } from './module-record-store.store.js';
 
 const contentKeyFor = (path: string, text: string): string =>
@@ -253,5 +256,46 @@ describe('moduleRecordStore', () => {
     } finally {
       await fixture.rm();
     }
+  });
+
+  it('invalidates inMemoryCache when packageVersion changes for the same baseDirectory', async () => {
+    const fixture = await createFixture({});
+    try {
+      const path = 'src/a.ts';
+      const text = 'export const a = 1;';
+      const recordV1 = createDummyRecord('v1');
+      const recordV2 = createDummyRecord('v2');
+
+      moduleRecordStore.loadCache(fixture.path, '1.0.0');
+      expect(moduleRecordStore.wrapProducer(() => recordV1)(path, text)).toBe(
+        recordV1
+      );
+
+      moduleRecordStore.loadCache(fixture.path, '2.0.0');
+      const v2Spy: TModuleRecordProducer = vi.fn(() => recordV2);
+      expect(moduleRecordStore.wrapProducer(v2Spy)(path, text)).toBe(recordV2);
+      expect(v2Spy).toHaveBeenCalledTimes(1);
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('evicts the oldest in-memory entry when exceeding MAX_IN_MEMORY_CACHE_ENTRIES', () => {
+    const producer: TModuleRecordProducer = vi.fn((path: string) =>
+      createDummyRecord(path)
+    );
+    const wrapped = moduleRecordStore.wrapProducer(producer);
+
+    for (let index = 0; index <= MAX_IN_MEMORY_CACHE_ENTRIES; index += 1) {
+      wrapped(`src/file-${String(index)}.ts`, 'export const x = 1;');
+    }
+
+    expect(producer).toHaveBeenCalledTimes(MAX_IN_MEMORY_CACHE_ENTRIES + 1);
+
+    wrapped('src/file-1.ts', 'export const x = 1;');
+    expect(producer).toHaveBeenCalledTimes(MAX_IN_MEMORY_CACHE_ENTRIES + 1);
+
+    wrapped('src/file-0.ts', 'export const x = 1;');
+    expect(producer).toHaveBeenCalledTimes(MAX_IN_MEMORY_CACHE_ENTRIES + 2);
   });
 });
