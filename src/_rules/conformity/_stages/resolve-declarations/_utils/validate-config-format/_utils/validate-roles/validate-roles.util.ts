@@ -1,3 +1,5 @@
+import nodePathPosix from 'node:path/posix';
+
 import type {
   TConfigConstraint,
   TConfigOutcome,
@@ -9,6 +11,7 @@ import type {
 } from '../../_validate-config-format@shared/_types/validate-config-format.type.js';
 
 import { createOutcome } from '../../../../../../../../_src@shared/_utils/create-outcome/index.js';
+import { isPlainRecord } from '../../../../../../../../_src@shared/_utils/is-plain-record/index.js';
 import { translateConfigIssues } from '../../_validate-config-format@shared/_utils/config-diagnostic-codec/index.js';
 import {
   CONSTRAINT_CATEGORY_NODE_MISMATCH,
@@ -27,9 +30,6 @@ export function validateRoles(
     return { extensionEntries: [], outcomes: [], roleEntries: [] };
   }
 
-  const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
-
   const extensionOutcome = (
     propertyPath: string,
     constraint: TConfigConstraint
@@ -37,34 +37,6 @@ export function validateRoles(
     createOutcome.configuration(constraint, {
       propertyPath,
     });
-
-  const extensionFormatOutcomes = (
-    extension: string,
-    extensionPath: string
-  ): readonly TConfigOutcome[] => {
-    const outcomes: TConfigOutcome[] = [];
-    if (!extension.startsWith('.')) {
-      outcomes.push(
-        extensionOutcome(extensionPath, CONSTRAINT_INVALID_IMPLICIT_EXT)
-      );
-    }
-    if (extension.includes('/')) {
-      outcomes.push(
-        extensionOutcome(extensionPath, CONSTRAINT_INVALID_IMPLICIT_EXT)
-      );
-    }
-    if (GLOB_PATTERN_CHARACTERS.test(extension)) {
-      outcomes.push(
-        extensionOutcome(extensionPath, CONSTRAINT_INVALID_IMPLICIT_EXT)
-      );
-    }
-    if (FORBIDDEN_CODE_EXTENSIONS.has(extension)) {
-      outcomes.push(
-        extensionOutcome(extensionPath, CONSTRAINT_INVALID_IMPLICIT_EXT)
-      );
-    }
-    return outcomes;
-  };
 
   const recordExtension = (
     extension: unknown,
@@ -84,9 +56,26 @@ export function validateRoles(
       return;
     }
     seen.add(extension);
-    const formatOutcomes = extensionFormatOutcomes(extension, extensionPath);
-    outcomes.push(...formatOutcomes);
-    if (identity !== null && formatOutcomes.length === 0) {
+    const checks = [
+      !extension.startsWith('.'),
+      extension.length <= 1,
+      extension.includes('/'),
+      extension.includes('\\'),
+      GLOB_PATTERN_CHARACTERS.test(extension),
+      extension
+        .slice(1)
+        .split('.')
+        .some((segment) => segment.length === 0),
+      FORBIDDEN_CODE_EXTENSIONS.has(extension),
+      FORBIDDEN_CODE_EXTENSIONS.has(nodePathPosix.extname(extension)),
+    ];
+    if (checks.some(Boolean)) {
+      outcomes.push(
+        extensionOutcome(extensionPath, CONSTRAINT_INVALID_IMPLICIT_EXT)
+      );
+      return;
+    }
+    if (identity !== null) {
       extensionEntries.push({
         extension,
         path: extensionPath,
@@ -96,7 +85,7 @@ export function validateRoles(
   };
 
   const collectRole = (
-    record: Record<string, unknown>,
+    record: Readonly<Record<string, unknown>>,
     rolePath: string,
     roleEntries: TRoleEntry[],
     extensionEntries: TExtensionEntry[],
@@ -142,7 +131,7 @@ export function validateRoles(
     outcomes: TConfigOutcome[]
   ): void => {
     for (const [subIndex, subItem] of item.entries()) {
-      if (isRecord(subItem)) {
+      if (isPlainRecord(subItem)) {
         collectRole(
           subItem,
           `${itemPath}[${subIndex}]`,
@@ -168,7 +157,7 @@ export function validateRoles(
       if (Array.isArray(item)) {
         collectGroup(item, itemPath, roleEntries, extensionEntries, outcomes);
       }
-      if (!Array.isArray(item) && isRecord(item)) {
+      if (!Array.isArray(item) && isPlainRecord(item)) {
         collectRole(item, itemPath, roleEntries, extensionEntries, outcomes);
       }
     }

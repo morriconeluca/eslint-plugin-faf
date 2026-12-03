@@ -592,4 +592,59 @@ describe('classifyWorkerOutcome', () => {
       "'faf.config.ts' failed to load configuration: Worker terminated without transmitting a valid configuration payload"
     );
   });
+
+  it('propagates loadedFiles on error, clone-error, missing, function, and thenable payloads', () => {
+    const files = ['/project/faf.config.ts', '/project/roles.ts'];
+    for (const rawMessage of [
+      { error: { message: 'boom' }, kind: 'error', loadedFiles: files },
+      { kind: 'clone-error', loadedFiles: files, message: 'bad' },
+      { kind: 'missing', loadedFiles: files },
+      { kind: 'function', loadedFiles: files },
+      { kind: 'thenable', loadedFiles: files },
+    ]) {
+      const result = classifyWorkerOutcome({
+        configPath: '/project/faf.config.ts',
+        rawMessage,
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.loadedFiles).toEqual(files);
+      }
+    }
+  });
+
+  it.each([
+    {
+      kind: 'value',
+      loadedFiles: ['/project/faf.config.ts'],
+      value: { faf: { locals: [] } },
+    },
+    {
+      kind: 'clone-error',
+      loadedFiles: ['/project/faf.config.ts'],
+      message: 'unclonable',
+    },
+    { kind: 'function', loadedFiles: ['/project/faf.config.ts'] },
+    { kind: 'missing', loadedFiles: ['/project/faf.config.ts'] },
+    { kind: 'thenable', loadedFiles: ['/project/faf.config.ts'] },
+  ])(
+    'returns commonjs-package-type even when worker returns $kind under type commonjs',
+    (rawMessage) => {
+      const result = classifyWorkerOutcome({
+        configPath: '/project/faf.config.ts',
+        packageJson: { type: 'commonjs' },
+        rawMessage,
+      });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        return;
+      }
+
+      expect(result.loadedFiles).toEqual(['/project/faf.config.ts']);
+      expect(result.outcomes[0]?.constraint).toBe(
+        'configuration/commonjs-package-type'
+      );
+    }
+  );
 });

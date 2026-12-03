@@ -1,6 +1,7 @@
 import type { TConfigOutcome } from '../../../../../../../../_src@shared/_utils/create-outcome/index.js';
 import type { TSubGraphRoleEntry } from '../../_validate-config-format@shared/_types/validate-config-format.type.js';
 
+import { isPlainRecord } from '../../../../../../../../_src@shared/_utils/is-plain-record/index.js';
 import { translateConfigIssues } from '../../_validate-config-format@shared/_utils/config-diagnostic-codec/index.js';
 import { subGraphRolesSchema } from './validate-sub-graph-roles.schema.js';
 
@@ -15,9 +16,6 @@ export function validateSubGraphRoles(
     return { entries: [], outcomes: [] };
   }
 
-  const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
-
   const collectEntries = (
     roleItems: readonly unknown[],
     subGraphPath: string
@@ -25,7 +23,7 @@ export function validateSubGraphRoles(
     const entries: TSubGraphRoleEntry[] = [];
     for (const [index, item] of roleItems.entries()) {
       if (
-        !isRecord(item) ||
+        !isPlainRecord(item) ||
         typeof item['name'] !== 'string' ||
         item['name'].length === 0
       ) {

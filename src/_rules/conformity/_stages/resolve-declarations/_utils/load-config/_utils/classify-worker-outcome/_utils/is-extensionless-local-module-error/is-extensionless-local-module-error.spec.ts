@@ -23,6 +23,8 @@ describe('isExtensionlessLocalModuleError', () => {
     "Cannot find module '\\\\server\\share\\dep' imported from C:\\project\\faf.config.ts",
     "Cannot find module 'file://[invalid'",
     "Cannot find module './dep'\nstack line",
+    "Cannot find module './roles.constant' imported from /abs/path/faf.config.ts",
+    "Cannot find module './shared/button.util' imported from /abs/path/faf.config.ts",
   ])('returns true for extensionless local module message: %s', (message) => {
     expect(isExtensionlessLocalModuleError(message)).toBe(true);
   });

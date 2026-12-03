@@ -5,6 +5,7 @@ import type {
   TConfigOutcome,
 } from '../../../../../../../../_src@shared/_utils/create-outcome/index.js';
 
+import { isPlainRecord } from '../../../../../../../../_src@shared/_utils/is-plain-record/index.js';
 import { collectStringDuplicates } from '../../_validate-config-format@shared/_utils/collect-string-duplicates/index.js';
 import {
   formFields,
@@ -24,9 +25,6 @@ export function validateMimeticStructures(
 
   const isKebabCase = (candidate: string): boolean =>
     KEBAB_CASE_PATTERN.test(candidate);
-
-  const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 
   const actionGrammar = z.string().superRefine((value, context) => {
     if (!isKebabCase(value)) {
@@ -94,7 +92,7 @@ export function validateMimeticStructures(
   }
   const seenPaths = new Set<string>();
   for (const [index, item] of mimeticStructures.entries()) {
-    if (!isRecord(item)) {
+    if (!isPlainRecord(item)) {
       continue;
     }
     const itemPath = `${propertyPath}[${index}]`;

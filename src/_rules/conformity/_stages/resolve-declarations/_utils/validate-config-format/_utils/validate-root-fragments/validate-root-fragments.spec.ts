@@ -263,6 +263,20 @@ describe('validateRootFragments', () => {
       propertyPath: 'faf.locals[0].rootFragments[0].dependencyEdges[0].from',
     },
     {
+      constraint: 'configuration/null-forbidden',
+      message:
+        'Property "faf.locals[0].rootFragments[0].dependencyEdges[0].from" cannot be null.',
+      normativeReference: 'FAF §1.2, §6.9',
+      payload: [
+        {
+          dependencyEdges: [{ from: null, to: ['b.ts'] }],
+          path: 'src',
+          rootNodes: [],
+        },
+      ],
+      propertyPath: 'faf.locals[0].rootFragments[0].dependencyEdges[0].from',
+    },
+    {
       constraint: 'configuration/empty-list',
       message:
         'Property "faf.locals[0].rootFragments[0].dependencyEdges[0].from" cannot be empty.',
@@ -489,5 +503,128 @@ describe('validateRootFragments', () => {
     expect(outcome?.message).toBe(
       "'faf.locals[0].rootFragments[0].dependencyEdges' cannot be explicitly undefined"
     );
+  });
+
+  it('rejects null, non-array, and explicit undefined subRootFragments cleanly', () => {
+    const nullOutcomes = validateRootFragments(
+      [{ path: 'src', rootNodes: [], subRootFragments: null }],
+      'faf.locals[0]'
+    );
+    expect(nullOutcomes).toHaveLength(1);
+    expect(nullOutcomes[0]?.constraint).toBe('configuration/null-forbidden');
+    expect(nullOutcomes[0]?.propertyPath).toBe(
+      'faf.locals[0].rootFragments[0].subRootFragments'
+    );
+
+    const invalidTypeOutcomes = validateRootFragments(
+      [{ path: 'src', rootNodes: [], subRootFragments: 123 }],
+      'faf.locals[0]'
+    );
+    expect(invalidTypeOutcomes).toHaveLength(1);
+    expect(invalidTypeOutcomes[0]?.constraint).toBe(
+      'configuration/invalid-type'
+    );
+
+    const withUndefinedSub: Record<string, unknown> = {
+      path: 'src',
+      rootNodes: [],
+    };
+    Object.defineProperty(withUndefinedSub, 'subRootFragments', {
+      enumerable: true,
+      value: void 0,
+    });
+    const explicitUndefinedOutcomes = validateRootFragments(
+      [withUndefinedSub],
+      'faf.locals[0]'
+    );
+    expect(explicitUndefinedOutcomes).toHaveLength(1);
+    expect(explicitUndefinedOutcomes[0]?.constraint).toBe(
+      'configuration/explicit-undefined'
+    );
+    expect(explicitUndefinedOutcomes[0]?.propertyPath).toBe(
+      'faf.locals[0].rootFragments[0].subRootFragments'
+    );
+  });
+
+  it('checks edge and subRootFragments duplicates even when rootNodes is not an array and uses .subRootFragments path', () => {
+    const outcomes = validateRootFragments(
+      [
+        {
+          dependencyEdges: [{ from: ['a.ts', 'a.ts'], to: ['b.ts'] }],
+          path: 'src',
+          rootNodes: 'invalid',
+          subRootFragments: [
+            {
+              path: 'src/app',
+              rootNodes: [['app.ts'], ['app.ts']],
+            },
+          ],
+        },
+      ],
+      'faf.locals[0]'
+    );
+
+    expect(
+      outcomes.some(
+        (outcome) =>
+          outcome.constraint === 'configuration/duplicate-element' &&
+          outcome.propertyPath ===
+            'faf.locals[0].rootFragments[0].dependencyEdges[0].from[1]'
+      )
+    ).toBe(true);
+    expect(
+      outcomes.some(
+        (outcome) =>
+          outcome.constraint === 'configuration/duplicate-element' &&
+          outcome.propertyPath ===
+            'faf.locals[0].rootFragments[0].subRootFragments[0].rootNodes[1][0]'
+      )
+    ).toBe(true);
+  });
+
+  it('rejects duplicate paths across rootFragments and subRootFragments', () => {
+    const outcomes = validateRootFragments(
+      [
+        {
+          path: 'src',
+          rootNodes: [],
+          subRootFragments: [
+            { path: 'src', rootNodes: [] },
+            { path: 'src/app', rootNodes: [] },
+            { path: 'src/app', rootNodes: [] },
+          ],
+        },
+      ],
+      'faf.locals[0]'
+    );
+
+    expect(
+      outcomes.map((outcome) => ({
+        constraint: outcome.constraint,
+        propertyPath: outcome.propertyPath,
+      }))
+    ).toEqual([
+      {
+        constraint: 'configuration/duplicate-element',
+        propertyPath: 'faf.locals[0].rootFragments[0].subRootFragments[0].path',
+      },
+      {
+        constraint: 'configuration/duplicate-element',
+        propertyPath: 'faf.locals[0].rootFragments[0].subRootFragments[2].path',
+      },
+    ]);
+  });
+
+  it('rejects cyclic subRootFragments cleanly without stack overflow', () => {
+    const cyclic: Record<string, unknown> = {
+      path: 'src',
+      rootNodes: [],
+      subRootFragments: [],
+    };
+    cyclic['subRootFragments'] = [cyclic];
+    const outcomes = validateRootFragments([cyclic], 'faf.locals[0]');
+
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]?.constraint).toBe('configuration/invalid-type');
   });
 });

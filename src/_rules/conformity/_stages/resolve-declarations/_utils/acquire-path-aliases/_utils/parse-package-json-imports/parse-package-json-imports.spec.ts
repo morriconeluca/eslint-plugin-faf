@@ -39,6 +39,7 @@ describe('parsePackageJsonImports', () => {
     expect(result.ok).toBe(true);
     expect(result.ok && result.value).toEqual([
       {
+        hasWildcard: true,
         prefix: '#shared',
         source: 'package.json#imports',
         targets: ['src/_src@shared'],
@@ -56,6 +57,7 @@ describe('parsePackageJsonImports', () => {
     expect(result.ok).toBe(true);
     expect(result.ok && result.value).toEqual([
       {
+        hasWildcard: false,
         prefix: '#entry',
         source: 'package.json#imports',
         targets: ['src/main.ts'],

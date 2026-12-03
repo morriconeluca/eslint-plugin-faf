@@ -6,8 +6,6 @@ const EMPTY_LIST = 'configuration/empty-list';
 const EMPTY_TIER = 'configuration/empty-tier';
 const INVALID_FILE = 'configuration/invalid-file-name';
 const INVALID_PATH = 'configuration/invalid-literal-path';
-const INVALID_TYPE = 'configuration/invalid-type';
-const NULL_FORBIDDEN = 'configuration/null-forbidden';
 
 const fileName = (): z.ZodType<string> =>
   formFields.textValue().superRefine((value, context) => {
@@ -31,35 +29,30 @@ const literalPath = formFields.textValue().superRefine((value, context) => {
 const nonEmptyNames = (item: z.ZodType<string>): z.ZodType<readonly string[]> =>
   z
     .array(item, {
-      error: (issue) => {
-        if (issue.input === undefined) {
-          return formFields.requiredAbsence();
-        }
-        if (issue.input === null) {
-          return formFields.fixed(NULL_FORBIDDEN);
-        }
-        return formFields.fixed(INVALID_TYPE);
-      },
+      error: (issue) =>
+        issue.input === undefined
+          ? formFields.requiredAbsence()
+          : formFields.nullOrType(issue.input),
     })
     .min(1, {
       error: () => formFields.fixed(EMPTY_LIST),
     });
 
-const edgeSchema = z.strictObject(
+const strictEdgeSchema = z.strictObject(
   {
     from: nonEmptyNames(fileName()),
     to: nonEmptyNames(literalPath),
   },
   {
-    error: (issue) =>
-      issue.code === 'unrecognized_keys'
-        ? formFields.encode({
-            constraint: 'configuration/unknown-property',
-            kind: 'keys',
-          })
-        : formFields.nullOrType(issue.input),
+    error: () =>
+      formFields.encode({
+        constraint: 'configuration/unknown-property',
+        kind: 'keys',
+      }),
   }
 );
+
+const edgeSchema = formFields.plainObject(strictEdgeSchema);
 
 const tierSchema = z
   .array(fileName(), {
@@ -91,22 +84,27 @@ const fragmentShape = {
   }),
 };
 
-const rootFragmentSchema: z.ZodType = z.lazy(() =>
+const createStrictFragmentSchema = (nestedSchema: z.ZodType): z.ZodType =>
   z.strictObject(
     {
       ...fragmentShape,
-      subRootFragments: z.array(rootFragmentSchema).exactOptional(),
+      subRootFragments: z
+        .array(nestedSchema, {
+          error: (issue) => formFields.presenceIssue(issue.input),
+        })
+        .exactOptional(),
     },
     {
-      error: (issue) =>
-        issue.code === 'unrecognized_keys'
-          ? formFields.encode({
-              constraint: 'configuration/unknown-property',
-              kind: 'keys',
-            })
-          : formFields.nullOrType(issue.input),
+      error: () =>
+        formFields.encode({
+          constraint: 'configuration/unknown-property',
+          kind: 'keys',
+        }),
     }
-  )
+  );
+
+const rootFragmentSchema: z.ZodType = z.lazy(() =>
+  formFields.plainObject(createStrictFragmentSchema(rootFragmentSchema))
 );
 
 export const rootFragmentsSchema = z.array(rootFragmentSchema, {

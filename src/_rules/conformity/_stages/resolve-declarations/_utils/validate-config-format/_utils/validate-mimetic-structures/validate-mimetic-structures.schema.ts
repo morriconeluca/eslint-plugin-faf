@@ -16,36 +16,36 @@ const pathItem = formFields.textValue().superRefine((value, context) => {
 
 const actionItem = formFields.textValue();
 
-const structureSchema = z.strictObject(
-  {
-    actions: z
-      .array(actionItem, {
-        error: (issue) => formFields.presenceIssue(issue.input),
-      })
-      .min(1, {
-        error: () => formFields.fixed(EMPTY_LIST),
-      })
-      .exactOptional(),
-    paths: z
-      .array(pathItem, {
-        error: (issue) =>
-          issue.input === undefined
-            ? formFields.requiredAbsence()
-            : formFields.nullOrType(issue.input),
-      })
-      .min(1, {
-        error: () => formFields.fixed(EMPTY_LIST),
-      }),
-  },
-  {
-    error: (issue) =>
-      issue.code === 'unrecognized_keys'
-        ? formFields.encode({
-            constraint: 'configuration/unknown-property',
-            kind: 'keys',
-          })
-        : formFields.nullOrType(issue.input),
-  }
+const structureSchema = formFields.plainObject(
+  z.strictObject(
+    {
+      actions: z
+        .array(actionItem, {
+          error: (issue) => formFields.presenceIssue(issue.input),
+        })
+        .min(1, {
+          error: () => formFields.fixed(EMPTY_LIST),
+        })
+        .exactOptional(),
+      paths: z
+        .array(pathItem, {
+          error: (issue) =>
+            issue.input === undefined
+              ? formFields.requiredAbsence()
+              : formFields.nullOrType(issue.input),
+        })
+        .min(1, {
+          error: () => formFields.fixed(EMPTY_LIST),
+        }),
+    },
+    {
+      error: () =>
+        formFields.encode({
+          constraint: 'configuration/unknown-property',
+          kind: 'keys',
+        }),
+    }
+  )
 );
 
 export const mimeticStructuresSchema = z.array(structureSchema, {

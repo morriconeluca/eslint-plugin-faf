@@ -8,8 +8,11 @@ describe('validateAliases', () => {
   it('accepts valid aliases map', () => {
     const outcomes = validateAliases(
       {
+        '#/_src@shared': 'src/_src@shared',
         '#shared': 'src/_src@shared',
         '#utils': 'src/_src@shared/_utils',
+        $shared: 'src/_src@shared',
+        '@shared': 'src/_src@shared',
       },
       'faf.common'
     );
@@ -58,6 +61,48 @@ describe('validateAliases', () => {
       map: { '#shared/*': 'src' },
       normativeReference: 'FAF §7.4',
       propertyPath: 'faf.common.aliases.#shared/*',
+    },
+    {
+      constraint: 'configuration/invalid-alias-key' as const,
+      map: { '#': 'src' },
+      normativeReference: 'FAF §7.4',
+      propertyPath: 'faf.common.aliases.#',
+    },
+    {
+      constraint: 'configuration/invalid-alias-key' as const,
+      map: { './rel': 'src' },
+      normativeReference: 'FAF §7.4',
+      propertyPath: 'faf.common.aliases../rel',
+    },
+    {
+      constraint: 'configuration/invalid-alias-key' as const,
+      map: { '../up': 'src' },
+      normativeReference: 'FAF §7.4',
+      propertyPath: 'faf.common.aliases.../up',
+    },
+    {
+      constraint: 'configuration/invalid-alias-key' as const,
+      map: { '/abs': 'src' },
+      normativeReference: 'FAF §7.4',
+      propertyPath: 'faf.common.aliases./abs',
+    },
+    {
+      constraint: 'configuration/invalid-alias-key' as const,
+      map: { '#shared//sub': 'src' },
+      normativeReference: 'FAF §7.4',
+      propertyPath: 'faf.common.aliases.#shared//sub',
+    },
+    {
+      constraint: 'configuration/invalid-alias-key' as const,
+      map: { '#shared\\sub': 'src' },
+      normativeReference: 'FAF §7.4',
+      propertyPath: 'faf.common.aliases.#shared\\sub',
+    },
+    {
+      constraint: 'configuration/invalid-alias-key' as const,
+      map: { '#shared/*/': 'src' },
+      normativeReference: 'FAF §7.4',
+      propertyPath: 'faf.common.aliases.#shared/*/',
     },
     {
       constraint: 'configuration/invalid-literal-path' as const,

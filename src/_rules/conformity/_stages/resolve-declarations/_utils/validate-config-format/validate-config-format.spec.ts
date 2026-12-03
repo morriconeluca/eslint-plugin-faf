@@ -1278,4 +1278,151 @@ describe('validateConfigFormat', () => {
       ).toBe(true);
     });
   });
+
+  describe('non-plain objects, cyclic graphs, null deduplication, and cross-scope catalog invariants', () => {
+    it('rejects Date, Map, Set, RegExp, and custom-prototype objects cleanly with invalid-type', () => {
+      const customPrototype = { customMarker: true };
+      const customInstance: Record<string, unknown> = {
+        faf: {
+          locals: [
+            {
+              roles: [{ category: '_utils', name: 'util' }],
+              rootLayers: ['src'],
+            },
+          ],
+        },
+      };
+      Object.setPrototypeOf(customInstance, customPrototype);
+      for (const candidate of [
+        new Date(),
+        new Map(),
+        new Set(),
+        /abc/,
+        customInstance,
+        { faf: { common: new Map(), locals: [{ rootLayers: ['src'] }] } },
+        { faf: { locals: [new Date()] } },
+      ]) {
+        const result = validateConfigFormat(candidate);
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+          expect(
+            result.outcomes.some(
+              (outcome) => outcome.constraint === 'configuration/invalid-type'
+            )
+          ).toBe(true);
+        }
+      }
+    });
+
+    it('rejects cyclic configuration graphs cleanly without stack overflow', () => {
+      const subRootFragments: unknown[] = [];
+      const fragment: Record<string, unknown> = {
+        path: 'src',
+        rootNodes: [],
+        subRootFragments,
+      };
+      subRootFragments.push(fragment);
+      const cyclic: Record<string, unknown> = {
+        faf: {
+          locals: [
+            {
+              roles: [{ category: '_utils', name: 'util' }],
+              rootFragments: [fragment],
+            },
+          ],
+        },
+      };
+
+      const result = validateConfigFormat(cyclic);
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        return;
+      }
+
+      expect(result.outcomes).toHaveLength(1);
+      expect(result.outcomes[0]?.constraint).toBe('configuration/invalid-type');
+    });
+
+    it('emits only one null-forbidden diagnostic per null optional property', () => {
+      const result = validateConfigFormat({
+        faf: {
+          common: {
+            aliases: null,
+            foreignDomains: null,
+            roles: null,
+          },
+          locals: [
+            {
+              publicRootNodes: null,
+              rootLayers: ['src'],
+            },
+          ],
+        },
+      });
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        return;
+      }
+
+      expect(result.outcomes).toHaveLength(4);
+      expect(
+        result.outcomes.every(
+          (outcome) => outcome.constraint === 'configuration/null-forbidden'
+        )
+      ).toBe(true);
+    });
+
+    it('enforces catalog invariants across inherited common and overridden local roles/subGraphRoles without duplicates', () => {
+      const roleConflict = validateConfigFormat({
+        faf: {
+          common: {
+            subGraphRoles: [{ name: 'util' }],
+          },
+          locals: [
+            {
+              roles: [{ category: '_utils', name: 'util' }],
+              rootLayers: ['src'],
+            },
+          ],
+        },
+      });
+      expect(roleConflict.ok).toBe(false);
+      if (!roleConflict.ok) {
+        expect(roleConflict.outcomes).toHaveLength(1);
+        expect(roleConflict.outcomes[0]?.constraint).toBe(
+          'configuration/role-name-conflict'
+        );
+      }
+
+      const extensionPrefixConflict = validateConfigFormat({
+        faf: {
+          common: {
+            roles: [
+              {
+                category: '_fonts',
+                implicitRoleExtensions: ['.spec.woff2'],
+                isCategoryNode: true,
+                name: 'font',
+              },
+            ],
+          },
+          locals: [
+            {
+              rootLayers: ['src'],
+              subGraphRoles: [{ name: 'spec' }],
+            },
+          ],
+        },
+      });
+      expect(extensionPrefixConflict.ok).toBe(false);
+      if (extensionPrefixConflict.ok) {
+        return;
+      }
+
+      expect(extensionPrefixConflict.outcomes).toHaveLength(1);
+      expect(extensionPrefixConflict.outcomes[0]?.constraint).toBe(
+        'configuration/implicit-extension-role-name-prefix'
+      );
+    });
+  });
 });

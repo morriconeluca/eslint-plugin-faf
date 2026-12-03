@@ -7,7 +7,7 @@ export type TPackageJsonData = {
   /**
    * Parsed JSON dictionary content of package.json when present in the target directory.
    */
-  readonly packageJson?: Record<string, unknown>;
+  readonly packageJson?: Readonly<Record<string, unknown>>;
 
   /**
    * Indicates whether a package.json file exists at the inspected location.

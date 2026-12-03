@@ -8,6 +8,7 @@ import type {
 } from './config-diagnostic-codec.type.js';
 
 import { createOutcome } from '../../../../../../../../../_src@shared/_utils/create-outcome/index.js';
+import { isPlainRecord } from '../../../../../../../../../_src@shared/_utils/is-plain-record/index.js';
 import { assertInvariant } from '../../../../../../../_conformity@shared/_utils/assert-invariant/index.js';
 import { DIAGNOSTIC_PREFIX } from './config-diagnostic-codec.constant.js';
 import { formFields } from './config-diagnostic-codec.schema.js';
@@ -52,21 +53,14 @@ export function translateConfigIssues(
     for (const segment of parentSegments) {
       if (typeof segment === 'number' && Array.isArray(parent)) {
         parent = parent[segment];
+      } else if (
+        typeof segment === 'string' &&
+        isPlainRecord(parent) &&
+        Object.hasOwn(parent, segment)
+      ) {
+        parent = Object.getOwnPropertyDescriptor(parent, segment)?.value;
       } else {
-        const objectValue =
-          typeof parent === 'object' &&
-          parent !== null &&
-          !Array.isArray(parent)
-            ? parent
-            : null;
-        if (
-          typeof segment !== 'string' ||
-          objectValue === null ||
-          !Object.hasOwn(objectValue, segment)
-        ) {
-          return null;
-        }
-        parent = Object.getOwnPropertyDescriptor(objectValue, segment)?.value;
+        return null;
       }
     }
     return parent;
@@ -81,10 +75,8 @@ export function translateConfigIssues(
     const parent = readParentValue(parentSegments);
     const isEmptyArray = Array.isArray(parent) && parent.length === 0;
     const lastSegment = issue.path.at(-1);
-    const isPlainParent =
-      typeof parent === 'object' && parent !== null && !Array.isArray(parent);
     const hasExplicitKey =
-      isPlainParent &&
+      isPlainRecord(parent) &&
       typeof lastSegment === 'string' &&
       Object.hasOwn(parent, lastSegment);
 
@@ -114,12 +106,9 @@ export function translateConfigIssues(
       const parsed: unknown = JSON.parse(
         issue.message.slice(DIAGNOSTIC_PREFIX.length)
       );
-      const record =
-        typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-          ? parsed
-          : null;
+      const record = isPlainRecord(parsed) ? parsed : null;
       const kind =
-        record !== null && 'kind' in record ? record.kind : undefined;
+        record !== null && 'kind' in record ? record['kind'] : undefined;
       const kinds = new Set(['absent', 'fixed', 'keys']);
       const isValidDiagnostic = (value: unknown): value is TConfigDiagnostic =>
         formFields.isNonEmptyString(kind) && kinds.has(kind) && value !== null;

@@ -19,7 +19,7 @@ describe('collectSubpathTargets', () => {
     expect('targets' in result && result.targets).toEqual(['src/main.ts']);
   });
 
-  it('skips null and external library targets while retaining local targets', () => {
+  it('preserves external library marker alongside local targets while skipping null', () => {
     const value = {
       browser: 'external-browser-lib',
       default: null,
@@ -28,7 +28,10 @@ describe('collectSubpathTargets', () => {
 
     const result = collectSubpathTargets(value, '#shared/*', true);
 
-    expect('targets' in result && result.targets).toEqual(['src/_src@shared']);
+    expect('targets' in result && result.targets).toEqual([
+      '<external>',
+      'src/_src@shared',
+    ]);
   });
 
   it('traverses nested conditional objects and arrays recursively', () => {
@@ -127,6 +130,42 @@ describe('collectSubpathTargets', () => {
       hasWildcardKey: false,
       key: '#exact-wildcard',
       value: './src/*',
+    },
+    {
+      expectedConstraint: 'configuration/invalid-alias-source',
+      hasWildcardKey: false,
+      key: '#dot',
+      value: '.',
+    },
+    {
+      expectedConstraint: 'configuration/invalid-alias-source',
+      hasWildcardKey: false,
+      key: '#dotdot',
+      value: '..',
+    },
+    {
+      expectedConstraint: 'configuration/invalid-alias-source',
+      hasWildcardKey: true,
+      key: '#local-parent/*',
+      value: './src/../shared/*',
+    },
+    {
+      expectedConstraint: 'configuration/invalid-alias-source',
+      hasWildcardKey: true,
+      key: '#local-dot/*',
+      value: './src/./shared/*',
+    },
+    {
+      expectedConstraint: 'configuration/invalid-alias-source',
+      hasWildcardKey: true,
+      key: '#local-empty/*',
+      value: './src//shared/*',
+    },
+    {
+      expectedConstraint: 'configuration/invalid-alias-source',
+      hasWildcardKey: true,
+      key: '#local-backslash/*',
+      value: './src\\shared/*',
     },
   ])(
     'fails with $expectedConstraint when target is invalid',

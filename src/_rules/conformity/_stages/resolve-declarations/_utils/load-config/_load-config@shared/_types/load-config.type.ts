@@ -1,4 +1,4 @@
-import type { TResult } from '../../../../../../../../_src@shared/_utils/create-outcome/index.js';
+import type { TOutcome } from '../../../../../../../../_src@shared/_utils/create-outcome/index.js';
 
 /**
  * Input arguments for loading faf.config.ts including config path and optional timeout budget.
@@ -18,7 +18,34 @@ export type TLoadConfigInput = {
 /**
  * Result of the synchronous worker-based configuration loading process.
  */
-export type TLoadConfigResult = TResult<TLoadedConfig>;
+export type TLoadConfigResult =
+  | {
+      /**
+       * Local files loaded before configuration evaluation failed.
+       */
+      readonly loadedFiles: readonly string[];
+
+      /**
+       * Failure indicator flag set to false.
+       */
+      readonly ok: false;
+
+      /**
+       * List of diagnostic outcomes explaining the loading failures.
+       */
+      readonly outcomes: readonly TOutcome[];
+    }
+  | {
+      /**
+       * Success indicator flag set to true.
+       */
+      readonly ok: true;
+
+      /**
+       * Successfully loaded configuration payload and metadata.
+       */
+      readonly value: TLoadedConfig;
+    };
 
 /**
  * Result payload representing successfully loaded configuration data and execution metadata.
@@ -46,13 +73,18 @@ export type TLoadedConfig = {
 };
 
 /**
- * Raw worker message emitted when postMessage throws DataCloneError.
+ * Raw worker message emitted when postMessage throws DataCloneError or value is non-plain or cyclic.
  */
 export type TRawWorkerCloneErrorMessage = {
   /**
    * Discriminant indicator denoting clone error state.
    */
   readonly kind: 'clone-error';
+
+  /**
+   * Absolute paths of all local files loaded before rejection.
+   */
+  readonly loadedFiles?: readonly string[];
 
   /**
    * Error message describing why cloning failed.
@@ -88,6 +120,11 @@ export type TRawWorkerErrorMessage = {
    * Discriminant indicator denoting worker error state.
    */
   readonly kind: 'error';
+
+  /**
+   * Absolute paths of all local files loaded before rejection.
+   */
+  readonly loadedFiles?: readonly string[];
 };
 
 /**

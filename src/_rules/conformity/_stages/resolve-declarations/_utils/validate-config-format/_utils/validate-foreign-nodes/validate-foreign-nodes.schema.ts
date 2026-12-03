@@ -1,13 +1,11 @@
 import { z } from 'zod';
 
+import { isPlainRecord } from '../../../../../../../../_src@shared/_utils/is-plain-record/index.js';
 import { formFields } from '../../_validate-config-format@shared/_utils/config-diagnostic-codec/index.js';
 
 const EMPTY_LIST = 'configuration/empty-list';
 const INVALID_PATH = 'configuration/invalid-literal-path';
 const INVALID_TYPE = 'configuration/invalid-type';
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const literalPath = formFields.textValue().superRefine((value, context) => {
   if (!formFields.isLiteralPath(value)) {
@@ -83,7 +81,7 @@ const foreignNodeItem = z.unknown().superRefine((item, context) => {
     }
     return;
   }
-  if (isRecord(item)) {
+  if (isPlainRecord(item)) {
     const parsed = familySchema.safeParse(item);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
