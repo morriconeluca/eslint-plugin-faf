@@ -8,22 +8,30 @@ export function isTreeCycleExercised(
   const originSet = new Set(originNames);
   const coveredOrigins = new Set<string>();
 
-  for (const outcome of interTreeCycles) {
+  const collectCycleTrees = (
+    cycle: readonly (readonly string[])[]
+  ): ReadonlySet<string> => {
     const cycleTrees = new Set<string>();
-    for (const segment of outcome.cycle) {
-      for (const endpoint of [segment[0], segment.at(-1)]) {
-        if (endpoint !== undefined) {
-          const origin = fileToTreeOrigin.get(endpoint);
-          if (origin !== undefined && originSet.has(origin)) {
-            cycleTrees.add(origin);
-          }
-        }
+    const endpoints = cycle.flatMap((segment) => [segment[0], segment.at(-1)]);
+    for (const endpoint of endpoints) {
+      if (endpoint === undefined) {
+        continue;
+      }
+      const origin = fileToTreeOrigin.get(endpoint);
+      if (origin !== undefined && originSet.has(origin)) {
+        cycleTrees.add(origin);
       }
     }
-    if (cycleTrees.size >= 2) {
-      for (const tree of cycleTrees) {
-        coveredOrigins.add(tree);
-      }
+    return cycleTrees;
+  };
+
+  for (const outcome of interTreeCycles) {
+    const cycleTrees = collectCycleTrees(outcome.cycle);
+    if (cycleTrees.size < 2) {
+      continue;
+    }
+    for (const tree of cycleTrees) {
+      coveredOrigins.add(tree);
     }
   }
 

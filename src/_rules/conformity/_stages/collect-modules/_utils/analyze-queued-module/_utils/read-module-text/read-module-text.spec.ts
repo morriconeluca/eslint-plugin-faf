@@ -100,7 +100,7 @@ describe('readModuleText', () => {
 
   it('skips UTF-8 decoding for binary assets while still checking existence and readability', async () => {
     const fixture = await createFixture({
-      'src/logo.png': Buffer.from([0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE]),
+      'src/logo.png': Buffer.from([137, 80, 78, 71, 255, 254]),
     });
     const logoPath = nodePath.join(fixture.path, 'src/logo.png');
     try {
