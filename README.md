@@ -1,12 +1,10 @@
 # @morriconeluca/eslint-plugin-faf
 
-ESLint plugin that validates TypeScript and JavaScript codebases against the **[Fractal Architecture Framework (FAF)](https://github.com/morriconeluca/fractal-architecture-framework)** specification ([`FAF.md`](https://github.com/morriconeluca/fractal-architecture-framework/blob/main/FAF.md)).
-
-It enforces FAF's directory taxonomy, file naming, symbol uniqueness, encapsulation boundaries, horizontal hierarchies, and dependency graph acyclicity through a single zero-option rule: `faf/conformity`.
+ESLint plugin verifying TypeScript and JavaScript codebases against the **[Fractal Architecture Framework (FAF)](https://github.com/morriconeluca/fractal-architecture-framework)** specification ([`FAF.md`](https://github.com/morriconeluca/fractal-architecture-framework/blob/main/FAF.md)) via a single zero-option rule: `faf/conformity`.
 
 ## Requirements
 
-- **Node.js**: `>= 24.0.0`
+- **Node.js**: `>= 24`
 - **ESLint**: `^9.0.0 || ^10.0.0` (Flat Config)
 
 ## Installation
@@ -15,13 +13,13 @@ It enforces FAF's directory taxonomy, file naming, symbol uniqueness, encapsulat
 npm install --save-dev @morriconeluca/eslint-plugin-faf eslint typescript-eslint
 ```
 
-JavaScript-only projects without TypeScript syntax do not need `typescript-eslint`.
+`typescript-eslint` can be omitted only when no linted file — including `faf.config.ts` — uses TypeScript syntax.
 
 ## Quick Start
 
 ### 1. Configure ESLint
 
-Add `faf.configs.recommended` alongside `typescript-eslint` in your `eslint.config.js` or `eslint.config.ts`:
+Add `faf.configs.recommended` alongside `typescript-eslint` in `eslint.config.js` or `eslint.config.ts`:
 
 ```ts
 import faf from '@morriconeluca/eslint-plugin-faf';
@@ -34,11 +32,11 @@ export default [
 ];
 ```
 
-`faf.configs.recommended` registers the `faf` plugin, targets `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, and `.cts` files, and enables `faf/conformity` as `'error'`. `...tseslint.configs.recommended` (or `languageOptions: { parser: tseslint.parser }`) is required for TypeScript projects so ESLint does not fall back to `espree` and fail with `Parsing error: Unexpected token` on `.ts`/`.tsx` files (including `faf.config.ts`). JavaScript-only projects can use `faf.configs.recommended` alone.
+`faf.configs.recommended` registers the `faf` plugin and enables `faf/conformity` (`'error'`) on `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, and `.cts` files. Include `...tseslint.configs.recommended` (or `languageOptions: { parser: tseslint.parser }`) whenever any linted file — including `faf.config.ts` — contains TypeScript syntax.
 
 #### Manual Setup and Custom Config Path
 
-By default, the plugin searches upward from ESLint's working directory for `faf.config.ts`. To specify a custom path, set `settings.faf.configFile`:
+By default, the plugin searches upward from ESLint's working directory for `faf.config.ts`. To use a custom path (resolved from ESLint's working directory, or absolute), set `settings.faf.configFile`:
 
 ```ts
 import faf from '@morriconeluca/eslint-plugin-faf';
@@ -65,7 +63,7 @@ export default [
 
 ### 2. Create `faf.config.ts`
 
-Create a `faf.config.ts` file at the root of your project to declare your Fractal Trees, Role catalog, and architectural rules:
+Create `faf.config.ts` at the project root to declare Fractal Trees, the Role catalog, and architectural constraints:
 
 ```ts
 import type { TFAFConfig } from '@morriconeluca/eslint-plugin-faf';
@@ -114,7 +112,7 @@ export default {
 
 ### 3. Run ESLint
 
-Run ESLint across the whole project:
+Lint the full project:
 
 ```json
 {
@@ -124,7 +122,7 @@ Run ESLint across the whole project:
 }
 ```
 
-> **Important — Do not pass `--cache` to ESLint**: ESLint's `--cache` flag skips unchanged files, which misses cross-file architectural violations when an imported neighbor changes or moves. `eslint-plugin-faf` maintains its own graph-aware cache in `node_modules/.cache/eslint-plugin-faf`. Running `eslint --fix` remains supported: `faf/conformity` is diagnostic-only while other ESLint plugins apply their autofixes normally.
+> **Important — Do not pass `--cache` to ESLint**: ESLint's `--cache` skips unchanged files and misses violations when `faf.config.ts`, directory structure, or neighboring files change. `eslint-plugin-faf` maintains its own dependency-aware cache. `eslint --fix` remains supported (`faf/conformity` is diagnostic-only while other plugins apply autofixes).
 
 ---
 
@@ -132,13 +130,13 @@ Run ESLint across the whole project:
 
 ### Module Requirements
 
-`faf.config.ts` is evaluated synchronously in an isolated worker using Node.js native TypeScript type stripping:
+`faf.config.ts` is loaded via Node.js native TypeScript type stripping:
 
-- Must expose a synchronous **`export default`** returning a plain serializable object (no functions, class instances, or `Promise` exports).
-- The nearest `package.json` must use ESM (`"type": "module"` or omitted `"type"` — not `"type": "commonjs"`).
-- Relative value imports inside `faf.config.ts` must include explicit file extensions (e.g., `./roles.ts` or `./roles.js`). `import type` statements are exempt.
+- Must `export default` a synchronous plain serializable object (not a function, class instance, or `Promise`).
+- The nearest `package.json` must not declare `"type": "commonjs"` (use `"type": "module"` or omit `"type"`).
+- Relative value imports in `faf.config.ts` must include explicit extensions matching the file on disk (e.g., `./roles.ts` for a `.ts` file; Node.js native type stripping does not remap `.js` to `.ts`). `import type` statements are exempt.
 - Only erasable TypeScript syntax is allowed in `faf.config.ts` and its imports (no `enum`, runtime `namespace`, or parameter properties).
-- All configured paths are **POSIX relative paths** resolved from the directory containing `faf.config.ts` (e.g., `'src/main.ts'`, or `'.'` for the root directory itself — without leading `./`, `/`, trailing `/`, `..`, or `\`).
+- Configured paths are **POSIX paths relative to `faf.config.ts`'s directory** (e.g., `'src/main.ts'`, or `'.'` for that directory itself — no leading `./`, `/`, trailing `/`, `..`, or `\`).
 
 ### `common` and `locals`
 
@@ -146,7 +144,6 @@ Run ESLint across the whole project:
 export default {
   faf: {
     common: {
-      // Optional declarations shared across all locals entries
       roles: [{ name: 'util', category: '_utils' }],
     },
     locals: [
@@ -158,19 +155,15 @@ export default {
 } satisfies TFAFConfig;
 ```
 
-- **`faf.locals`** _(required)_: Non-empty array. Each entry declares one or more Fractal Trees and tree-specific declarations:
-  - **`locals` only**: `rootLayers`, `rootFragments`, and `horizontalHierarchies` (`{ path, hierarchy }`).
-  - **Shared properties** (inherited from `common` if omitted): `roles`, `subGraphRoles`, `horizontalHierarchyModels`, `mimeticPathStructures`, `foreignDomains`, `foreignNodes`, `publicRootNodes`, `treeDependencies`, `externalDependencies`.
-- **`faf.common`** _(optional)_: Shared declarations inherited by every `locals` entry:
-  - **`common` only**: `aliases`.
-  - **Shared properties**: `roles`, `subGraphRoles`, `horizontalHierarchyModels`, `mimeticPathStructures`, `foreignDomains`, `foreignNodes`, `publicRootNodes`, `treeDependencies`, `externalDependencies`.
-- **Override semantics**: When a `locals` entry defines a shared property also present in `common`, the local property **replaces** the `common` property in full (no shallow or deep merging).
+- **`faf.locals`** _(required)_: Non-empty array of tree configurations. **`locals`-only properties**: `rootLayers`, `rootFragments`, `horizontalHierarchies`.
+- **`faf.common`** _(optional)_: Defaults inherited by every `locals` entry. **`common`-only property**: `aliases`.
+- **Shared properties** (`common` or `locals`): `roles`, `subGraphRoles`, `horizontalHierarchyModels`, `mimeticPathStructures`, `foreignDomains`, `foreignNodes`, `publicRootNodes`, `treeDependencies`, `externalDependencies`. When a `locals` entry defines a shared property, it **replaces** the `common` property in full (no merging).
 
 ### Tree Origins (`locals` only)
 
-Each `locals` entry must declare `rootLayers`, `rootFragments`, or both:
+Each `locals` entry declares `rootLayers`, `rootFragments`, or both:
 
-- **`rootLayers`**: Non-empty array of Root Layer origin paths. Their Public Surface is determined structurally.
+- **`rootLayers`**: Non-empty array of Root Layer origin paths; Public Surface is determined structurally.
   ```ts
   rootLayers: ['packages/ui/src', 'packages/utils/src'];
   ```
@@ -179,16 +172,15 @@ Each `locals` entry must declare `rootLayers`, `rootFragments`, or both:
   rootFragments: [
     {
       path: 'src',
-      // Tiered Rank order from Rank 0 upward; direct child file names only
+      // Direct-child filenames ordered from Rank 0 upward ([] if none)
       rootNodes: [['env.ts'], ['app.tsx'], ['main.tsx']],
-      // Optional nested child Root Fragments
       subRootFragments: [
         {
           path: 'src/routes',
           rootNodes: [['home.tsx', 'settings.tsx']],
         },
       ],
-      // Optional directed edges from this Root Fragment's rootNodes to another's
+      // from: filenames in this Root Fragment; to: config-relative paths in other Root Fragments of this tree
       dependencyEdges: [
         {
           from: ['app.tsx'],
@@ -198,25 +190,25 @@ Each `locals` entry must declare `rootLayers`, `rootFragments`, or both:
     },
   ];
   ```
-  Every direct child file of a Root Fragment must be either listed in `rootNodes` or excluded via `foreignNodes`.
+  Every direct-child file of a Root Fragment must be listed in `rootNodes` or excluded via `foreignNodes`.
 
 ### Roles Catalog (`common` or `locals`)
 
-Every Fractal Tree requires a `roles` catalog (defined in `locals` or inherited from `common`):
+Every Fractal Tree requires a `roles` catalog (in `locals` or inherited from `common`):
 
-- **`roles`** (`TFAFRoles`): Array ordered from **Rank `0`** upward. Each element is either a single `TFAFRole` or a non-empty array `TFAFRole[]` of co-ranked Roles sharing the same Rank:
-  - `name`: Role identifier used in `<name>.<role>.<ext>` (e.g., `'component'`).
-  - `category`: Exact Category directory name with leading `_` (e.g., `'_components'`).
+- **`roles`** (`TFAFRoles`): Array ordered from **Rank `0`** upward. Each element is a single `TFAFRole` or a non-empty array `TFAFRole[]` of co-ranked Roles:
+  - `name`: Unique `kebab-case` Role identifier in `<name>.<role>.<ext>` (e.g., `'component'`), disjoint from `subGraphRoles`.
+  - `category`: Unique `_kebab-case` Category directory name (e.g., `'_components'`).
   - `isCategoryNode` _(optional, default `false`)_: `false` for a Category of Fragments; `true` for a Category of Category Nodes.
-  - `allowMultipleSymbols` _(optional, default `false`)_: Permits multiple root-scope Symbols in explicit-Role Logical Nodes (Master Nodes still export exactly one Symbol).
-  - `implicitRoleExtensions` _(optional)_: Non-empty array of dot-prefixed Asset extensions (e.g., `['.css']`, `['.png', '.svg']`). Requires Category Nodes form (`isCategoryNode` defaults to `true` and cannot be `false`).
-- **`subGraphRoles`** _(optional, default `[]`)_: Auxiliary entry-point Roles at top Rank that cannot be imported by any Logical Node (e.g., `[{ name: 'spec' }, { name: 'story' }]`).
+  - `allowMultipleSymbols` _(optional, default `false`)_: Permits multiple root-scope Symbols in explicit-Role Logical Nodes (Master Nodes still export a single Symbol).
+  - `implicitRoleExtensions` _(optional)_: Non-empty array of dot-prefixed non-JS/TS Asset extensions (e.g., `['.css']`, `['.png', '.svg']`) whose first segment matches no catalog Role or Sub-Graph Role name. Requires Category Nodes form (`isCategoryNode` defaults to `true` and cannot be `false`).
+- **`subGraphRoles`** _(optional, default `[]`)_: Entry-point Roles at top Rank that cannot be imported by any Logical Node (e.g., `[{ name: 'spec' }, { name: 'story' }]`).
 
 ### Horizontal Hierarchies and Mimetic Paths
 
-Hierarchies are arrays of Rank tiers (`[['lowest'], ['higher']]`) ordered from Rank `0` upward, authorizing dependencies strictly from higher Rank to lower Rank:
+Hierarchies are arrays of Rank tiers (`[['lowest'], ['higher']]`) from Rank `0` upward, authorizing dependencies from higher Rank to strictly lower Rank:
 
-- **`horizontalHierarchyModels`** (`common` or `locals`, `readonly TFAFHorizontalHierarchyModel[]`): Tree-wide Horizontal Hierarchy models exclusively for **Sub-Categories** (e.g., Atomic Design or Systemic Design). Must declare at least two non-empty Rank tiers (`[['_atoms'], ['_molecules'], ...]`) of `_kebab-case` Sub-Category names distinct from every `category` name in the `roles` catalog. Automatically instantiates a Horizontal Hierarchy in every Category (including Private Categories) or ordinary Sub-Category where matching direct-child Sub-Categories exist:
+- **`horizontalHierarchyModels`** (`common` or `locals`, `readonly TFAFHorizontalHierarchyModel[]`): Tree-wide models exclusively for **Sub-Categories** (at least two non-empty tiers of `_kebab-case` names distinct from all catalog `category` names). Instantiates a Horizontal Hierarchy in every Category (including Private Categories) or ordinary Sub-Category where matching direct-child Sub-Categories exist:
   ```ts
   horizontalHierarchyModels: [
     [['_atoms'], ['_molecules'], ['_organisms'], ['_templates']],
@@ -229,7 +221,7 @@ Hierarchies are arrays of Rank tiers (`[['lowest'], ['higher']]`) ordered from R
     ],
   ];
   ```
-- **`horizontalHierarchies`** (`locals` only, `readonly TFAFHorizontalHierarchy[]`): Horizontal Hierarchies (`{ path, hierarchy }`) established for a **single** parent Logical Domain `path` (e.g., ordering sibling Layers/Sub-Layers or non-private Categories inside a Root Layer, Layer, or Fractal Branch, or ordering sibling Sub-Categories inside a Category or Sub-Category). `hierarchy` must declare at least two non-empty Rank tiers, every listed child name must physically exist on disk as a direct child of `path`, and multiple Horizontal Hierarchies (including those instantiated from `horizontalHierarchyModels`) may coexist under the same parent only on disjoint sets of direct children:
+- **`horizontalHierarchies`** (`locals` only, `readonly TFAFHorizontalHierarchy[]`): Orders direct children of a single parent Logical Domain `path` (sibling Layers/Sub-Layers, non-private Categories, or non-Path Sub-Categories). Requires at least two non-empty Rank tiers; every listed child must exist as a direct child of `path`, and multiple hierarchies under one parent (including `horizontalHierarchyModels`) must cover disjoint child sets:
   ```ts
   horizontalHierarchies: [
     {
@@ -238,12 +230,11 @@ Hierarchies are arrays of Rank tiers (`[['lowest'], ['higher']]`) ordered from R
     },
   ];
   ```
-- **`mimeticPathStructures`** (`common` or `locals`, `readonly TFAFMimeticPathStructure[]`): Designates Categories of Fragments that mirror external address spaces (REST routes, URL trees, CLI commands):
+- **`mimeticPathStructures`** (`common` or `locals`, `readonly TFAFMimeticPathStructure[]`): Designates Categories of Fragments mirroring external address spaces (enabling `_<segment>/` and `_[<parameter>]/` Path Sub-Categories alongside Path Fragments named `<action>-<target>` when `actions` is set, or `<target>` otherwise):
   ```ts
   mimeticPathStructures: [
     {
       paths: ['src/_apis'],
-      // Optional closed catalog of <action>-<target> prefixes
       actions: ['get', 'list', 'post', 'put', 'patch', 'delete'],
     },
   ];
@@ -251,30 +242,30 @@ Hierarchies are arrays of Rank tiers (`[['lowest'], ['higher']]`) ordered from R
 
 ### Foreign Domains and Foreign Nodes (`common` or `locals`)
 
-Exclude non-architectural files (documentation, tooling, environment declarations) from the Dependency Graph:
+Exclude non-architectural entries inside Fractal Trees from the Dependency Graph:
 
-- **`foreignDomains`**: Directory paths excluded together with their entire subtree:
+- **`foreignDomains`**: Directory paths inside a Fractal Tree excluded with their entire subtree:
   ```ts
   foreignDomains: ['src/_tooling'];
   ```
-- **`foreignNodes`**: Individual file paths or scoped glob families (`*` and `**`, case-sensitive, no negation `!` or brace expansion `{}`):
+- **`foreignNodes`**: File paths inside a Fractal Tree, or scoped glob families (`paths` inside Fractal Trees; case-sensitive `*`, `?`, and `**`; no `!` negation or `{}` braces; patterns without `/` match filenames at any depth under `paths`, while patterns with `/` match relative paths under `paths`):
   ```ts
   foreignNodes: [
     'src/vite-env.d.ts',
     {
       paths: ['src'],
-      patterns: ['*.md', '**/*.snap'],
+      patterns: ['*.md', '__snapshots__/*.snap'],
     },
   ];
   ```
 
 ### Public Surface, Multi-Tree Relations, External Files, and Path Aliases
 
-- **`publicRootNodes`** (`common` or `locals`): Root Node paths exposed to external consumers for Root Fragment trees (default `[]`):
+- **`publicRootNodes`** (`common` or `locals`, default `[]`): Root Node paths exposed to external consumers for Root Fragment trees:
   ```ts
   publicRootNodes: ['src/main.ts'];
   ```
-- **`treeDependencies`** (`common` or `locals`): Directed dependencies authorized between distinct Fractal Trees (must form a DAG):
+- **`treeDependencies`** (`common` or `locals`, default `[]`): Directed dependencies between distinct Fractal Tree origins (must form a DAG):
   ```ts
   treeDependencies: [
     {
@@ -283,7 +274,7 @@ Exclude non-architectural files (documentation, tooling, environment declaration
     },
   ];
   ```
-- **`externalDependencies`** (`common` or `locals`): Authorizes internal Logical Nodes (excluding Fragment Access Nodes) or Logical Domains (`from`) to import external local codebase files or external directories located outside all Fractal Trees (`to`):
+- **`externalDependencies`** (`common` or `locals`, default `[]`): Authorizes internal Logical Nodes (excluding Fragment Access Nodes) or Logical Domains (`from`) to import modular files or directories outside all Fractal Trees (`to`):
   ```ts
   externalDependencies: [
     {
@@ -292,9 +283,9 @@ Exclude non-architectural files (documentation, tooling, environment declaration
     },
   ];
   ```
-- **Path Aliases** (`package.json#imports` or `faf.common.aliases`):
+- **Path Aliases** (`package.json#imports` or `faf.common.aliases` — mutually exclusive; declaring both is an error):
   - **Preferred**: Define subpath imports in `package.json` `"imports"` (e.g., `{ "#shared/*": "./src/_src@shared/*" }`) and omit `faf.common.aliases`.
-  - **Alternative**: When `package.json` has no `"imports"` field, declare prefix-to-directory mappings in `faf.common.aliases` (keys without trailing `/` or `*`, values pointing to existing directories):
+  - **Alternative**: When `package.json` has no `"imports"`, map prefixes to existing directories in `faf.common.aliases` (keys without trailing `/` or `*`):
     ```ts
     common: {
       aliases: {
@@ -302,7 +293,7 @@ Exclude non-architectural files (documentation, tooling, environment declaration
       },
     }
     ```
-  - Any `tsconfig.json` `paths` alias used inside a Fractal Tree must also be declared in one of those two sources, and intra-tree aliases must anchor to a Fractal Branch (`_<scope>@shared`).
+  - `tsconfig.json` `paths` is not read by the plugin: declare any alias used in a Fractal Tree in one of the two sources above, and anchor intra-tree aliases to a Fractal Branch (`_<scope>@shared`).
 
 ### Exported TypeScript Types
 
@@ -334,25 +325,25 @@ import type {
 
 ## Diagnostics and Editor Behavior
 
-Every `faf/conformity` violation is reported as an ESLint error (`severity: 2`) using the format:
+Violations are reported as ESLint errors (`severity: 2`) in the format:
 
 ```text
 <family>/<constraint>: <message> (<FAF section>).
 ```
 
-Diagnostics are grouped into six families:
+Six diagnostic families:
 
 - **`configuration`**: Invalid `faf.config.ts` module, schema, path syntax, or contradictory Declarations.
-- **`classification`**: Unclassified entries, containment violations, missing Master/Access Nodes, invalid hierarchies, or naming violations (`kebab-case` matching `^[a-z0-9]+(?:-[a-z0-9]+)*$` is required except on Tree origins, Root Fragments, Root Nodes, Foreign Domains, and Foreign Nodes).
+- **`classification`**: Unclassified entries, containment violations, missing Master/Access Nodes, invalid hierarchies, or naming violations.
 - **`symbol`**: Symbol uniqueness, Master Node single-export, Access Node contract, or re-export violations.
 - **`dependency`**: Peer separation, Fragment/Private Category/Fractal Branch encapsulation, Root Node discipline, Tree opacity, external file, or path alias violations.
-- **`acyclicity`**: Dependency cycles within a Fractal Tree or across Fractal Trees.
-- **`unverified`**: Constructs that static analysis cannot verify (e.g., non-literal dynamic `import(expr)`, CommonJS `module.exports`, unresolved specifiers, or symlinks inside a Fractal Tree).
+- **`acyclicity`**: Dependency cycles within or across Fractal Trees.
+- **`unverified`**: Constructs static analysis cannot verify (e.g., non-literal `import(expr)` or `require(expr)`, CommonJS `module.exports` / `export =`, unresolved specifiers, cyclic Root Fragment or inter-tree authorizations, or symlinks inside a Fractal Tree).
 
 ### Editor vs. Full-Project Linting
 
-- **Deterministic anchoring**: File-level issues are reported at the offending statement; directory-level, asset, and global configuration issues are deterministically anchored to a lintable child file or `faf.config.ts`. Linting a single file in an editor shows diagnostics anchored to that file; always run `eslint .` in CI to check the entire project.
-- **Automatic hot-reload**: Changes to `faf.config.ts` (or any local helper module it imports) automatically invalidate the in-memory session cache on the next lint pass without restarting your editor's ESLint server.
+- **Deterministic anchoring**: File-level issues report at the offending statement; directory-level, Asset, and configuration issues anchor deterministically to a lintable child file or `faf.config.ts`. Single-file editor linting reports only diagnostics anchored to that file — run `eslint .` in CI to verify the whole project.
+- **Session invalidation**: Changes to `faf.config.ts` (and its local imports), `package.json`, external files, tree structure, or unsaved editor buffers invalidate the in-memory session cache on the next lint pass without restarting the ESLint server.
 
 ---
 
