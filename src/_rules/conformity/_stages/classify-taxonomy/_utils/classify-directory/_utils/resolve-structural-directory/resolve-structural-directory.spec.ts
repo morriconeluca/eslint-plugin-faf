@@ -21,6 +21,7 @@ const contextOf = (
   roles: readonly TEffectiveRole[],
   mimeticPaths: readonly string[] = []
 ): TTreeClassificationContext => ({
+  baseDirectory: '/repo',
   catalog: {
     categoryToRole: new Map(roles.map((entry) => [entry.category, entry])),
     extensionToRole: new Map(),

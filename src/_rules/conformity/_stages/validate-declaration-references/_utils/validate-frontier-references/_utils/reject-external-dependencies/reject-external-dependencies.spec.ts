@@ -130,4 +130,92 @@ describe('rejectExternalDependencies', () => {
       'configuration/non-existent-path',
     ]);
   });
+
+  it('rejects external symlinks resolving inside a tree or into node_modules', () => {
+    const symlinkItems: readonly TInventoryItem[] = [
+      ...items,
+      {
+        ...itemOf(9, 'backdoor.ts', 'file', null),
+        isSymlink: true,
+        realPath: '/project/packages/app/src/main.ts',
+      },
+      {
+        ...itemOf(10, 'ext-lib.js', 'file', null),
+        isSymlink: true,
+        realPath: 'node_modules/pkg/index.js',
+      },
+    ];
+    const symlinkContext: TReferenceContext = {
+      ...context,
+      inventory: {
+        items: symlinkItems,
+        pathToId: new Map(symlinkItems.map((item) => [item.path, item.id])),
+        realPathToId: new Map([
+          ['/project/packages/app/src/main.ts', 1],
+          ['ext-lib.js', 10],
+        ]),
+      },
+    };
+    const outcomes = rejectExternalDependencies(
+      [
+        {
+          from: ['packages/app/src/main.ts'],
+          to: ['backdoor.ts', 'ext-lib.js'],
+        },
+      ],
+      'faf.locals[0].externalDependencies',
+      { kind: 'local', localIndex: 0 },
+      symlinkContext
+    );
+    expect(outcomes.map((outcome) => outcome.constraint)).toEqual([
+      'configuration/external-dependency-to-inside-tree',
+      'configuration/external-dependency-to-library',
+    ]);
+  });
+
+  it('checks realPath containment against dot origins and unindexed inside-tree targets', () => {
+    const dotItems: readonly TInventoryItem[] = [
+      { ...itemOf(0, '.', 'directory', '.'), realPath: '.' },
+      { ...itemOf(1, 'packages', 'directory', null), realPath: 'packages' },
+      {
+        ...itemOf(2, 'ext-inside.ts', 'file', null),
+        isSymlink: true,
+        realPath: 'inside/secret.ts',
+      },
+      {
+        ...itemOf(3, 'ext-outside.ts', 'file', null),
+        isSymlink: true,
+        realPath: '/outside/file.ts',
+      },
+    ];
+    const dotContext: TReferenceContext = {
+      ...context,
+      inventory: {
+        items: dotItems,
+        pathToId: new Map(dotItems.map((item) => [item.path, item.id])),
+        realPathToId: new Map(),
+      },
+      ownedOrigins: new Map([
+        ['.', { localIndex: 0, originKind: 'root-layer' }],
+      ]),
+    };
+
+    const outcomes = rejectExternalDependencies(
+      [
+        {
+          from: ['.'],
+          to: ['ext-inside.ts', 'ext-outside.ts'],
+        },
+      ],
+      'faf.locals[0].externalDependencies',
+      { kind: 'local', localIndex: 0 },
+      dotContext
+    );
+
+    expect(
+      outcomes.map((outcome) => `${outcome.element}|${outcome.constraint}`)
+    ).toEqual([
+      'ext-inside.ts|configuration/external-dependency-to-inside-tree',
+    ]);
+  });
 });

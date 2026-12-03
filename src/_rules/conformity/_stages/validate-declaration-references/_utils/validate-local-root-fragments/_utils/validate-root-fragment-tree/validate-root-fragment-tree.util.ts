@@ -2,6 +2,7 @@ import type { TFAFRootFragment } from '../../../../../../../../_src@shared/_type
 import type { TConfigOutcome } from '../../../../../../../../_src@shared/_utils/create-outcome/index.js';
 import type { TReferenceContext } from '../../../../_validate-declaration-references@shared/_utils/reject-reference-scope/index.js';
 
+import { createOutcome } from '../../../../../../../../_src@shared/_utils/create-outcome/index.js';
 import { rejectOriginDirectory } from '../../_validate-local-root-fragments@shared/_utils/reject-origin-directory/index.js';
 import { rejectDependencyEdges } from './_utils/reject-dependency-edges/index.js';
 import { rejectNestedRootFragment } from './_utils/reject-nested-root-fragment/index.js';
@@ -15,36 +16,49 @@ export function validateRootFragmentTree(
   pathPrefix: string,
   context: TReferenceContext
 ): readonly TConfigOutcome[] {
-  const pathOutcomes =
-    parentPath === null
-      ? rejectOriginDirectory({
-          context,
-          label: 'Declared root fragment directory',
-          path: rootFragment.path,
-          propertyPath: `${pathPrefix}.path`,
-        })
-      : rejectNestedRootFragment(
-          rootFragment.path,
-          parentPath,
-          `${pathPrefix}.path`,
-          localIndex,
-          context
-        );
-  const children = rootFragment.subRootFragments ?? [];
-  const childOutcomes = children.flatMap((child, index) =>
-    validateRootFragmentTree(
-      child,
-      rootFragment.path,
-      treeOrigin,
-      localIndex,
-      `${pathPrefix}.subRootFragments[${index}]`,
-      context
-    )
-  );
-  return [
-    ...pathOutcomes,
-    ...rejectRootNodes(rootFragment, pathPrefix, localIndex, context),
-    ...rejectDependencyEdges(rootFragment, treeOrigin, pathPrefix, context),
-    ...childOutcomes,
-  ];
+  const seenPaths = new Set<string>([rootFragment.path]);
+
+  const visit = (
+    current: TFAFRootFragment,
+    currentParentPath: null | string,
+    currentPrefix: string
+  ): readonly TConfigOutcome[] => {
+    const pathOutcomes =
+      currentParentPath === null
+        ? rejectOriginDirectory({
+            context,
+            label: 'Declared root fragment directory',
+            path: current.path,
+            propertyPath: `${currentPrefix}.path`,
+          })
+        : rejectNestedRootFragment(
+            current.path,
+            currentParentPath,
+            `${currentPrefix}.path`,
+            localIndex,
+            context
+          );
+    const children = current.subRootFragments ?? [];
+    const childOutcomes = children.flatMap((child, index) => {
+      const childPrefix = `${currentPrefix}.subRootFragments[${index}]`;
+      const duplicateOutcomes = seenPaths.has(child.path)
+        ? [
+            createOutcome.configuration('configuration/duplicate-element', {
+              element: child.path,
+              propertyPath: `${childPrefix}.path`,
+            }),
+          ]
+        : [];
+      seenPaths.add(child.path);
+      return [...duplicateOutcomes, ...visit(child, current.path, childPrefix)];
+    });
+    return [
+      ...pathOutcomes,
+      ...rejectRootNodes(current, currentPrefix, localIndex, context),
+      ...rejectDependencyEdges(current, treeOrigin, currentPrefix, context),
+      ...childOutcomes,
+    ];
+  };
+
+  return visit(rootFragment, parentPath, pathPrefix);
 }

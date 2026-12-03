@@ -75,4 +75,30 @@ describe('collectForeignDomains', () => {
     expect(result.domainItemIds.size).toBe(0);
     expect(result.nodeItemIds.size).toBe(0);
   });
+
+  it('ignores originItem when listed in foreignDomains without poisoning its subtree', () => {
+    const raw: TRawInventoryEntry[] = [
+      createRawEntry('src', 'directory'),
+      createRawEntry('src/_tooling', 'directory'),
+      createRawEntry('src/_tooling/tool.ts', 'file'),
+      createRawEntry('src/main.ts', 'file'),
+    ];
+    const inventory = inventoryFromEntries(raw, ['src']);
+    const originId = inventory.pathToId.get('src') ?? 0;
+    const originItem = inventory.items[originId];
+    if (originItem === undefined) {
+      expect(originItem).toBeDefined();
+      return;
+    }
+
+    const result = collectForeignDomains(
+      inventory,
+      inventory.items,
+      originItem,
+      ['src', 'src/_tooling']
+    );
+
+    expect([...result.domainPaths]).toEqual(['src/_tooling']);
+    expect([...result.nodePaths]).toEqual(['src/_tooling/tool.ts']);
+  });
 });

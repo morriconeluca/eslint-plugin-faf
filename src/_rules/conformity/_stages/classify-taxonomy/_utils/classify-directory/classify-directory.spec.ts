@@ -8,6 +8,7 @@ import type {
 import { classifyDirectory } from './classify-directory.util.js';
 
 const context: TTreeClassificationContext = {
+  baseDirectory: '/repo',
   catalog: {
     categoryToRole: new Map(),
     extensionToRole: new Map(),

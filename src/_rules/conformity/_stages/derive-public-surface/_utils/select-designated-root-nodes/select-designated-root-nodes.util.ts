@@ -12,7 +12,12 @@ export function selectDesignatedRootNodes(
   inventory: TInventory
 ): readonly string[] {
   const nodes: string[] = [];
+  const seen = new Set<string>();
   for (const nodePath of publicRootNodes) {
+    if (seen.has(nodePath)) {
+      continue;
+    }
+    seen.add(nodePath);
     const classification = taxonomy.byPath.get(nodePath);
     const itemId = inventory.pathToId.get(nodePath);
     const item = itemId === undefined ? undefined : inventory.items[itemId];

@@ -67,8 +67,12 @@ export function verifyClassificationReferences(
     byPath: ReadonlyMap<string, TItemClassification>
   ): readonly TConfigOutcome[] => {
     const outcomes: TConfigOutcome[] = [];
+    const seenFrom = new Set<string>();
     for (const [pairIndex, pair] of tree.externalDependencyPairs.entries()) {
-      const classification = byPath.get(pair.from);
+      const classification = seenFrom.has(pair.from)
+        ? undefined
+        : byPath.get(pair.from);
+      seenFrom.add(pair.from);
       if (classification === undefined) {
         continue;
       }

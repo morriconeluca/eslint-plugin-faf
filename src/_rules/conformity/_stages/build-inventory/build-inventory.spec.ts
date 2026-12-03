@@ -107,6 +107,46 @@ describe('buildInventory', () => {
     }
   });
 
+  it('preserves ok true with unverified/unreadable-entry in inventoryOutcomes and indexes remaining entries', async () => {
+    const fixture = await createFixture({
+      'workspace/external/helper.ts': 'export const helper = 1;\n',
+      'workspace/src/real.ts': 'export const real = 1;\n',
+    });
+    await nodeFs.promises.symlink(
+      nodePath.join(fixture.path, 'workspace/nonexistent.ts'),
+      nodePath.join(fixture.path, 'workspace/src/broken.ts')
+    );
+    await nodeFs.promises.symlink(
+      nodePath.join(fixture.path, 'workspace/src/real.ts'),
+      nodePath.join(fixture.path, 'workspace/src/link.ts')
+    );
+    await nodeFs.promises.symlink(
+      nodePath.join(fixture.path, 'workspace'),
+      nodePath.join(fixture.path, 'workspace-link'),
+      'dir'
+    );
+    try {
+      const result = buildInventory({
+        baseDirectory: nodePath.join(fixture.path, 'workspace-link'),
+        config: baseConfig,
+        origins: ['src'],
+      });
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.value.inventory.pathToId.has('src/real.ts')).toBe(true);
+        const linkId = result.value.inventory.pathToId.get('src/link.ts');
+        expect(result.value.inventory.items[linkId ?? -1]?.realPath).toBe(
+          'src/real.ts'
+        );
+        expect(
+          result.value.inventoryOutcomes.map((outcome) => outcome.constraint)
+        ).toEqual(['unverified/unreadable-entry', 'unverified/symbolic-link']);
+      }
+    } finally {
+      await fixture.rm();
+    }
+  });
+
   it('builds an empty inventory with empty outcomes when no entries or origins are given', () => {
     const result = assembleInventory([], []);
     expect(result.inventory.items).toEqual([]);
@@ -307,6 +347,10 @@ describe('buildInventory', () => {
     expect(resolveTreeOrigin('apps/blog/post.ts', ['apps/blog', 'apps'])).toBe(
       'apps/blog'
     );
+    expect(resolveTreeOrigin('src/index.ts', ['src', '.'])).toBe('src');
+    expect(resolveTreeOrigin('src/index.ts', ['.', 'src'])).toBe('src');
+    expect(resolveTreeOrigin('a/index.ts', ['.', 'a'])).toBe('a');
+    expect(resolveTreeOrigin('other/index.ts', ['.', 'src'])).toBe('.');
   });
 
   it('preserves existing origin and intermediate entries in populateEntryMap', () => {
