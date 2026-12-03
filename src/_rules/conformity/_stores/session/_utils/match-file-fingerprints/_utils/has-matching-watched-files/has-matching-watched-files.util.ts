@@ -7,7 +7,14 @@ export function hasMatchingWatchedFiles(
   watchedFiles: readonly string[]
 ): boolean {
   for (const filePath of watchedFiles) {
-    const stat = nodeFs.statSync(filePath, { throwIfNoEntry: false });
+    const readStat = (): nodeFs.Stats | null => {
+      try {
+        return nodeFs.statSync(filePath, { throwIfNoEntry: false }) ?? null;
+      } catch {
+        return null;
+      }
+    };
+    const stat = readStat();
     const expectedItem = expected.get(filePath);
     const mtimeMs = stat?.mtimeMs ?? -1;
     const size = stat?.size ?? -1;

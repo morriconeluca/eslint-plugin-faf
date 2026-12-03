@@ -158,4 +158,36 @@ describe('anchorOutcomes', () => {
       )
     ).not.toBe(0);
   });
+
+  it('preserves outcome position for configuration outcomes anchored to configPath and falls back when position is absent', () => {
+    const withPosition: TOutcome = {
+      constraint: 'configuration/non-existent-path',
+      element: 'src',
+      family: 'configuration',
+      message: "'src' does not exist",
+      normativeReference: 'FAF §1.2, §6.9',
+      position: { column: 7, line: 4 },
+      propertyPath: 'faf.locals.0.rootLayers.0',
+    };
+    const withoutPosition: TOutcome = {
+      constraint: 'configuration/unknown-property',
+      element: 'extra',
+      family: 'configuration',
+      message: "'extra' is not a recognized property",
+      normativeReference: 'FAF §1.2, §6.9',
+      propertyPath: 'extra',
+    };
+
+    const result = anchorOutcomes({
+      baseDirectory: '/repo',
+      configPath: '/repo/faf.config.ts',
+      outcomes: [withPosition, withoutPosition],
+    });
+
+    expect(result.outcomes).toHaveLength(2);
+    expect(result.outcomes[0]?.anchorPath).toBe('/repo/faf.config.ts');
+    expect(result.outcomes[0]?.position).toEqual({ column: 7, line: 4 });
+    expect(result.outcomes[1]?.anchorPath).toBe('/repo/faf.config.ts');
+    expect(result.outcomes[1]?.position).toEqual({ column: 1, line: 1 });
+  });
 });
