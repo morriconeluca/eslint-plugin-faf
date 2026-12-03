@@ -216,7 +216,11 @@ export type TFAFRole = {
   readonly implicitRoleExtensions?: TFAFNonEmptyArray<string>;
 
   /**
-   * Indicates whether classified units are category nodes instead of fragments.
+   * Indicates whether classified units are Category Nodes rather than Fragments.
+   * Defaults to false (Category of Fragments), except when implicitRoleExtensions
+   * is defined, in which case it must be true (Category of Category Nodes).
+   *
+   * @default false
    */
   readonly isCategoryNode?: boolean;
 
@@ -232,7 +236,7 @@ export type TFAFRole = {
       readonly implicitRoleExtensions: TFAFNonEmptyArray<string>;
 
       /**
-       * Category nodes form must be true when implicit extensions are provided.
+       * Must be true (Category of Category Nodes) when implicitRoleExtensions is defined; defaults to false (Category of Fragments) otherwise.
        */
       readonly isCategoryNode?: true;
     }
@@ -282,12 +286,12 @@ export type TFAFRootFragment = {
   readonly path: string;
 
   /**
-   * Exhaustive enumeration of direct boundary files, arranged into tiered levels.
+   * Exhaustive enumeration of direct-child Root Nodes within this Root Fragment, arranged into Rank tiers.
    */
   readonly rootNodes: TFAFHierarchy;
 
   /**
-   * Directly nested descendant boundaries within the same tree.
+   * Direct-child Root Fragments nested under this Root Fragment within the same Fractal Tree.
    *
    * @default [] Defaults to an empty list.
    */
@@ -306,14 +310,14 @@ export type TFAFSharedConfig = {
   readonly externalDependencies?: readonly TFAFExternalDependency[];
 
   /**
-   * Folder locations excluded from the dependency graph and architecture rules.
+   * Directory locations designated as Foreign Domains, excluded from the Dependency Graph and subject to Foreign Node/Domain isolation.
    *
    * @default [] Defaults to an empty list.
    */
   readonly foreignDomains?: readonly string[];
 
   /**
-   * Specific file paths or glob matching definitions excluded from architecture norms.
+   * Specific file paths or pattern families designated as Foreign Nodes, excluded from the Dependency Graph and subject to Foreign Node/Domain isolation.
    *
    * @default [] Defaults to an empty list.
    */
@@ -334,7 +338,7 @@ export type TFAFSharedConfig = {
   readonly mimeticPathStructures?: readonly TFAFMimeticPathStructure[];
 
   /**
-   * Exposed entry files accessible to external consumers across boundary frontiers.
+   * Designates the Root Nodes exposed in the Public Surface for Fractal Trees with a Root Fragment origin (FAF §7.1).
    *
    * @default [] Defaults to an empty list.
    */

@@ -1,7 +1,6 @@
 export type {
   TAcyclicityConstraint,
   TAcyclicityOutcome,
-  TCatalogEntry,
   TClassificationConstraint,
   TClassificationOutcome,
   TConfigConstraint,

@@ -45,6 +45,7 @@ export type TForeignPatternMatcher = (relativePath: string) => boolean;
  */
 export type TForeignPatternRejectReason =
   | 'absolute-pattern'
+  | 'backslash'
   | 'brace-expansion'
   | 'dot-segment'
   | 'empty-pattern'
