@@ -67,14 +67,11 @@ export function validateConfigFormat(raw: unknown): TResult<TFAFConfig> {
     currentPath: string,
     ancestors: Set<object>
   ): null | string => {
-    if (typeof value !== 'object' || value === null) {
+    if (!Array.isArray(value) && !isPlainRecord(value)) {
       return null;
     }
     if (ancestors.has(value)) {
       return currentPath;
-    }
-    if (!Array.isArray(value) && !isPlainRecord(value)) {
-      return null;
     }
     ancestors.add(value);
     const cycle = findCyclicChildrenPath(value, currentPath, ancestors);
@@ -142,11 +139,8 @@ export function validateConfigFormat(raw: unknown): TResult<TFAFConfig> {
       ...validateDependencies(record, basePath),
       ...validateMimeticStructures(record['mimeticPathStructures'], basePath)
     );
-    const hasRoles =
-      Object.hasOwn(record, 'roles') && record['roles'] !== undefined;
-    const hasSubGraphs =
-      Object.hasOwn(record, 'subGraphRoles') &&
-      record['subGraphRoles'] !== undefined;
+    const hasRoles = record['roles'] !== undefined;
+    const hasSubGraphs = record['subGraphRoles'] !== undefined;
     return {
       categoryNames: hasRoles ? extractCategoryNames(roles) : null,
       roles: hasRoles ? roles : null,
@@ -180,12 +174,8 @@ export function validateConfigFormat(raw: unknown): TResult<TFAFConfig> {
       outcomes.push(...validateAliases(common['aliases'], 'faf.common'));
     }
     const shared = pushShared(common, 'faf.common', outcomes);
-    const horizontalHierarchyModels =
-      Object.hasOwn(common, 'horizontalHierarchyModels') &&
-      common['horizontalHierarchyModels'] !== undefined
-        ? common['horizontalHierarchyModels']
-        : null;
-    if (horizontalHierarchyModels !== null && shared.categoryNames !== null) {
+    const horizontalHierarchyModels = common['horizontalHierarchyModels'];
+    if (shared.categoryNames !== null) {
       modelScopes.push({
         basePropertyPath: 'faf.common.horizontalHierarchyModels',
         categoryNames: shared.categoryNames,
@@ -206,15 +196,9 @@ export function validateConfigFormat(raw: unknown): TResult<TFAFConfig> {
     seenCatalogKeys: Set<string>,
     outcomes: TConfigOutcome[]
   ): void => {
-    const hasLocalRoles = localShared.roles !== null;
-    const hasLocalSubGraphs = localShared.subGraphs !== null;
-    if (hasLocalRoles === hasLocalSubGraphs) {
-      return;
-    }
     const effectiveRoles = localShared.roles ?? commonInfo.roles;
-    const effectiveSubGraphs =
-      localShared.subGraphs ?? commonInfo.subGraphs ?? [];
-    if (effectiveRoles === null || effectiveSubGraphs.length === 0) {
+    const effectiveSubGraphs = localShared.subGraphs ?? commonInfo.subGraphs;
+    if (effectiveRoles === null || effectiveSubGraphs === null) {
       return;
     }
     appendUniqueOutcomes(
@@ -252,9 +236,7 @@ export function validateConfigFormat(raw: unknown): TResult<TFAFConfig> {
     if (effectiveCategories === null) {
       return;
     }
-    const hasLocalModels =
-      Object.hasOwn(local, 'horizontalHierarchyModels') &&
-      local['horizontalHierarchyModels'] !== undefined;
+    const hasLocalModels = local['horizontalHierarchyModels'] !== undefined;
     const horizontalHierarchyModels = hasLocalModels
       ? local['horizontalHierarchyModels']
       : commonInfo.horizontalHierarchyModels;
@@ -302,23 +284,19 @@ export function validateConfigFormat(raw: unknown): TResult<TFAFConfig> {
   const outcomes: TConfigOutcome[] = shaped.success
     ? []
     : [...translateConfigIssues(shaped.error.issues, raw, '')];
-  const nullForbiddenPaths = new Set(
-    outcomes
-      .filter(
-        (outcome) => outcome.constraint === 'configuration/null-forbidden'
-      )
-      .map((outcome) => outcome.propertyPath)
+  const reportedPaths = new Set(
+    outcomes.map((outcome) => outcome.propertyPath)
   );
   if (isPlainRecord(raw)) {
     const bodyOutcomes: TConfigOutcome[] = [];
     collectBody(raw, bodyOutcomes);
     for (const outcome of bodyOutcomes) {
-      if (!nullForbiddenPaths.has(outcome.propertyPath)) {
+      if (!reportedPaths.has(outcome.propertyPath)) {
         outcomes.push(outcome);
       }
     }
   }
-  return shaped.success && outcomes.length === 0 && isFafConfig(raw, 0)
+  return shaped.success && isFafConfig(raw, outcomes.length)
     ? { ok: true, value: raw }
     : { ok: false, outcomes };
 }

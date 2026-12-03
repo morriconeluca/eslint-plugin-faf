@@ -23,13 +23,11 @@ export function buildRootAuthorizationGraph(
   const addEdge = (sourcePath: string, targetPath: string): void => {
     const sourceIndex = nodeToIndex.get(sourcePath);
     const targetIndex = nodeToIndex.get(targetPath);
-    const edgeKey = `${sourceIndex ?? ''}\0${targetIndex ?? ''}`;
-    if (
-      sourceIndex === undefined ||
-      targetIndex === undefined ||
-      sourceIndex === targetIndex ||
-      seenEdges.has(edgeKey)
-    ) {
+    if (sourceIndex === undefined || targetIndex === undefined) {
+      return;
+    }
+    const edgeKey = `${sourceIndex}\0${targetIndex}`;
+    if (seenEdges.has(edgeKey)) {
       return;
     }
 

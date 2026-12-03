@@ -103,7 +103,10 @@ describe('buildRootAuthorizationGraph', () => {
         {
           dependencyPairs: [{ from: './entry.ts', to: 'sub/child.ts' }],
           path: '.',
-          rootNodes: [{ name: 'entry.ts', rank: 0 }],
+          rootNodes: [
+            { name: 'boot.ts', rank: 0 },
+            { name: 'entry.ts', rank: 1 },
+          ],
           subRootFragments: [
             {
               dependencyPairs: [{ from: 'sub/child.ts', to: './entry.ts' }],
@@ -116,7 +119,68 @@ describe('buildRootAuthorizationGraph', () => {
       ]),
     ]);
 
-    expect(graph.nodePaths).toEqual(['entry.ts', 'sub/child.ts']);
-    expect(graph.adjacency).toEqual([[1], [0]]);
+    expect(graph.nodePaths).toEqual(['boot.ts', 'entry.ts', 'sub/child.ts']);
+    expect(graph.adjacency).toEqual([[], [0, 2], [1]]);
+  });
+
+  it('excludes equal-rank edges and intra-fragment dependency pairs', () => {
+    const graph = buildRootAuthorizationGraph([
+      makeTree('src', [
+        {
+          dependencyPairs: [
+            { from: 'src/a-low.ts', to: 'src/a-high.ts' },
+            { from: 'src/a-low.ts', to: 'src/a-low.ts' },
+          ],
+          path: 'src',
+          rootNodes: [
+            { name: 'a-high.ts', rank: 1 },
+            { name: 'a-low.ts', rank: 0 },
+            { name: 'a-peer.ts', rank: 0 },
+          ],
+          subRootFragments: [],
+        },
+      ]),
+    ]);
+
+    expect(graph.nodePaths).toEqual([
+      'src/a-high.ts',
+      'src/a-low.ts',
+      'src/a-peer.ts',
+    ]);
+    expect(graph.adjacency).toEqual([[1, 2], [], []]);
+  });
+
+  it('sorts adjacency rows numerically when edges are added out of order across 10+ nodes', () => {
+    const targetFragments = Array.from({ length: 11 }, (_, index) => ({
+      dependencyPairs: [],
+      path: `src/n${String(index).padStart(2, '0')}`,
+      rootNodes: [{ name: 'mod.ts', rank: 0 }],
+      subRootFragments: [],
+    }));
+    const graph = buildRootAuthorizationGraph([
+      makeTree('src', [
+        {
+          dependencyPairs: [
+            { from: 'src/entry.ts', to: 'src/n10/mod.ts' },
+            { from: 'src/entry.ts', to: 'src/n02/mod.ts' },
+            { from: 'src/entry.ts', to: 'src/n01/mod.ts' },
+          ],
+          path: 'src',
+          rootNodes: [{ name: 'entry.ts', rank: 0 }],
+          subRootFragments: targetFragments,
+        },
+      ]),
+    ]);
+
+    const entryIndex = graph.nodePaths.indexOf('src/entry.ts');
+    const n01Index = graph.nodePaths.indexOf('src/n01/mod.ts');
+    const n02Index = graph.nodePaths.indexOf('src/n02/mod.ts');
+    const n10Index = graph.nodePaths.indexOf('src/n10/mod.ts');
+
+    expect(entryIndex).toBe(0);
+    expect(n01Index).toBe(2);
+    expect(n02Index).toBe(3);
+    expect(n10Index).toBe(11);
+    expect(graph.adjacency[0]).toEqual([2, 3, 11]);
   });
 });

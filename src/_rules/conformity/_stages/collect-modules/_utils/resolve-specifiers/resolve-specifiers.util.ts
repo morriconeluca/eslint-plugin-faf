@@ -33,7 +33,7 @@ export function resolveSpecifiers(
   const canonicalBase = toPosixPath(canonicalizeDirectory(baseDirectory));
 
   const tsconfigCandidate = nodePath.join(resolvedBase, 'tsconfig.json');
-  let hasTsconfig = false;
+  let hasTsconfig: boolean;
   try {
     hasTsconfig = nodeFs.statSync(tsconfigCandidate).isFile();
   } catch {
@@ -58,20 +58,12 @@ export function resolveSpecifiers(
   const isCandidateForDiscordanceCheck = (
     cleanSpecifier: string,
     aliasUsed: null | string,
-    isBuiltin: boolean,
     resolvedPath: string | undefined
-  ): boolean => {
-    const isContextEligible = hasTsconfig && aliasUsed === null;
-    const isNonRelative = !cleanSpecifier.startsWith('.');
-    const isLocal = !isBuiltin && resolvedPath !== undefined;
-    const isOutsideNodeModules =
-      resolvedPath !== undefined &&
-      !toPosixPath(resolvedPath).includes(NODE_MODULES_MARKER);
-
-    return (
-      isContextEligible && isNonRelative && isLocal && isOutsideNodeModules
-    );
-  };
+  ): boolean =>
+    aliasUsed === null &&
+    resolvedPath !== undefined &&
+    !cleanSpecifier.startsWith('.') &&
+    !toPosixPath(resolvedPath).includes(NODE_MODULES_MARKER);
 
   const acquireCanonicalResult = (
     rawResult: ReturnType<typeof resolver.sync>
@@ -93,24 +85,20 @@ export function resolveSpecifiers(
   };
 
   const resolveWithoutTsconfig = (
+    fallbackResolver: ResolverFactory,
     directory: string,
     specifier: string
-  ): null | string => {
-    if (noTsconfigResolver === null) {
-      return null;
-    }
+  ): string | undefined => {
     try {
-      const result = noTsconfigResolver.sync(directory, specifier);
-      return acquireCanonicalResult(result).path ?? null;
+      const result = fallbackResolver.sync(directory, specifier);
+      return acquireCanonicalResult(result).path;
     } catch {
-      return null;
+      return undefined;
     }
   };
 
   const syncWithTsconfigFallback = (directory: string, specifier: string) => {
     const primary = resolver.sync(directory, specifier);
-    const hasMissingResult =
-      primary.path === undefined && primary.builtin === undefined;
     const isRelative =
       RELATIVE_SPECIFIER_DOTS.has(specifier) ||
       specifier.startsWith('./') ||
@@ -120,10 +108,7 @@ export function resolveSpecifiers(
       (primary.error.startsWith('Failed to load tsconfig') ||
         primary.error.startsWith('Tsconfig '));
     const shouldFallback =
-      noTsconfigResolver !== null &&
-      hasMissingResult &&
-      isRelative &&
-      isTsconfigError;
+      noTsconfigResolver !== null && isRelative && isTsconfigError;
 
     return shouldFallback
       ? noTsconfigResolver.sync(directory, specifier)
@@ -175,17 +160,19 @@ export function resolveSpecifiers(
       return currentResult;
     }
 
-    const firstTarget = matchedAlias.targets[0];
-    if (firstTarget === undefined) {
-      return currentResult;
+    for (const target of matchedAlias.targets) {
+      const substitutedPath = nodePath.resolve(resolvedBase, target);
+      const fallbackResolver = noTsconfigResolver ?? resolver;
+      const substitutedResult = fallbackResolver.sync(
+        directory,
+        substitutedPath
+      );
+      if (substitutedResult.path !== undefined) {
+        return acquireCanonicalResult(substitutedResult);
+      }
     }
 
-    const substitutedPath = nodePath.resolve(resolvedBase, firstTarget);
-    const fallbackResolver = noTsconfigResolver ?? resolver;
-    const substitutedResult = fallbackResolver.sync(directory, substitutedPath);
-    return substitutedResult.path === undefined
-      ? currentResult
-      : acquireCanonicalResult(substitutedResult);
+    return currentResult;
   };
 
   const resolveSingle = (
@@ -226,22 +213,20 @@ export function resolveSpecifiers(
     const aliasAlternatives = matchedAlias?.targets ?? [];
     const aliasUsed = matchedAlias?.alias.prefix ?? null;
 
-    const isCandidate = isCandidateForDiscordanceCheck(
-      effectiveCleanSpecifier,
-      aliasUsed,
-      acquiredResolveResult.builtin !== undefined,
-      acquiredResolveResult.path
-    );
-
-    if (isCandidate) {
+    if (
+      noTsconfigResolver !== null &&
+      isCandidateForDiscordanceCheck(
+        effectiveCleanSpecifier,
+        aliasUsed,
+        acquiredResolveResult.path
+      )
+    ) {
       const nonTsconfigPath = resolveWithoutTsconfig(
+        noTsconfigResolver,
         directory,
         effectiveSpecifier
       );
-      if (
-        nonTsconfigPath === null ||
-        nonTsconfigPath !== acquiredResolveResult.path
-      ) {
+      if (nonTsconfigPath !== acquiredResolveResult.path) {
         return {
           aliasAlternatives,
           aliasUsed,
