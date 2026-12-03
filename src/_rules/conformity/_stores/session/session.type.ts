@@ -1,5 +1,5 @@
 import type { TAnchoredOutcome } from '../../_conformity@shared/_types/anchored-outcome.type.js';
-import type { TFileFingerprint } from './_session@shared/_types/file-fingerprint.type.js';
+import type { TFileFingerprints } from './_session@shared/_types/file-fingerprint.type.js';
 
 /**
  * Result of looking up memoized outcomes for a linted file.
@@ -7,20 +7,14 @@ import type { TFileFingerprint } from './_session@shared/_types/file-fingerprint
 export type TSessionLookupResult =
   | {
       /**
-       * Discriminant indicating a fresh memo hit.
-       */
-      readonly hit: true;
-
-      /**
-       * Anchored outcomes for the requested linted file.
-       */
-      readonly outcomes: readonly TAnchoredOutcome[];
-    }
-  | {
-      /**
-       * Resolved absolute path of faf.config.ts.
+       * Canonicalized absolute path of faf.config.ts.
        */
       readonly configPath: string;
+
+      /**
+       * Canonicalized absolute path of the linted file.
+       */
+      readonly filename: string;
 
       /**
        * Discriminant indicating that verification must run.
@@ -36,6 +30,17 @@ export type TSessionLookupResult =
        * Source overlay text when it differs from disk, or null when matching disk.
        */
       readonly overlayText: null | string;
+    }
+  | {
+      /**
+       * Discriminant indicating a fresh memo hit.
+       */
+      readonly hit: true;
+
+      /**
+       * Anchored outcomes for the requested linted file.
+       */
+      readonly outcomes: readonly TAnchoredOutcome[];
     };
 
 /**
@@ -43,14 +48,24 @@ export type TSessionLookupResult =
  */
 export type TSessionMemo = {
   /**
-   * Anchored outcomes indexed by absolute file path.
+   * Canonicalized absolute path of the directory hosting faf.config.ts.
+   */
+  readonly baseDirectory: string;
+
+  /**
+   * Anchored outcomes indexed by canonical absolute file path.
    */
   readonly byFile: ReadonlyMap<string, readonly TAnchoredOutcome[]>;
 
   /**
-   * Fingerprints of faf.config.ts and the local files loaded with it.
+   * Canonicalized absolute path of faf.config.ts.
    */
-  readonly fingerprints: ReadonlyMap<string, TFileFingerprint>;
+  readonly configPath: string;
+
+  /**
+   * Fingerprints of watched files and fractal tree origins.
+   */
+  readonly fingerprints: TFileFingerprints;
 
   /**
    * Identity of the source overlay used to produce the memo, empty when the text matches disk.

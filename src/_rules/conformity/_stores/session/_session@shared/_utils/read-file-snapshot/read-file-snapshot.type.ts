@@ -1,8 +1,13 @@
 /**
- * Disk snapshot used to detect stale configuration and source overlays.
+ * Disk snapshot and canonical path used to detect stale configuration and source overlays.
  */
 export type TFileSnapshot =
   | {
+      /**
+       * Canonicalized absolute path resolved without dereferencing the leaf entry.
+       */
+      readonly canonicalPath: string;
+
       /**
        * Discriminant for a path that cannot be read as a regular file.
        */
@@ -10,19 +15,14 @@ export type TFileSnapshot =
     }
   | {
       /**
-       * Modification time in milliseconds since the Unix epoch.
+       * Canonicalized absolute path resolved without dereferencing the leaf entry.
        */
-      readonly mtimeMs: number;
+      readonly canonicalPath: string;
 
       /**
        * Discriminant for a readable regular file.
        */
       readonly present: true;
-
-      /**
-       * File size in bytes.
-       */
-      readonly size: number;
 
       /**
        * UTF-8 text of the file.

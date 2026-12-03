@@ -3,7 +3,36 @@ import nodeFs from 'node:fs';
 import nodePath from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import type {
+  TFileFingerprint,
+  TTreeOriginFingerprints,
+} from '../../../../_session@shared/_types/file-fingerprint.type.js';
+
 import { hasMatchingTreeOrigin } from './has-matching-tree-origin.util.js';
+
+const originMap = (
+  origin: string,
+  originFingerprint: TFileFingerprint,
+  entryList: readonly TFileFingerprint[]
+): ReadonlyMap<string, TTreeOriginFingerprints> =>
+  new Map([
+    [
+      origin,
+      {
+        entries: new Map(entryList.map((entry) => [entry.path, entry])),
+        origin: originFingerprint,
+      },
+    ],
+  ]);
+
+const statFingerprint = (
+  entryPath: string,
+  stat: nodeFs.Stats
+): TFileFingerprint => ({
+  mtimeMs: stat.mtimeMs,
+  path: entryPath,
+  size: stat.size,
+});
 
 describe('hasMatchingTreeOrigin', () => {
   it('returns true when tree origin contents match disk state', async () => {
@@ -13,27 +42,12 @@ describe('hasMatchingTreeOrigin', () => {
 
     try {
       const origin = nodePath.join(fixture.path, 'src');
-      const originStat = nodeFs.statSync(origin);
+      const originStat = nodeFs.lstatSync(origin);
       const child = nodePath.join(origin, 'a.ts');
-      const childStat = nodeFs.statSync(child);
+      const childStat = nodeFs.lstatSync(child);
 
-      const expected = new Map([
-        [
-          child,
-          {
-            mtimeMs: childStat.mtimeMs,
-            path: child,
-            size: childStat.size,
-          },
-        ],
-        [
-          origin,
-          {
-            mtimeMs: originStat.mtimeMs,
-            path: origin,
-            size: originStat.size,
-          },
-        ],
+      const expected = originMap(origin, statFingerprint(origin, originStat), [
+        statFingerprint(child, childStat),
       ]);
 
       expect(hasMatchingTreeOrigin(expected, origin)).toBe(true);
@@ -42,34 +56,20 @@ describe('hasMatchingTreeOrigin', () => {
     }
   });
 
-  it('returns false when a file is added or removed from the origin', async () => {
+  it('returns false when a file is added, renamed, or removed from the origin', async () => {
     const fixture = await createFixture({
       'src/a.ts': 'export const a = 1;\n',
     });
 
     try {
       const origin = nodePath.join(fixture.path, 'src');
-      const originStat = nodeFs.statSync(origin);
+      const originStat = nodeFs.lstatSync(origin);
       const child = nodePath.join(origin, 'a.ts');
-      const childStat = nodeFs.statSync(child);
+      const childStat = nodeFs.lstatSync(child);
+      const childFp = statFingerprint(child, childStat);
 
-      const expected = new Map([
-        [
-          child,
-          {
-            mtimeMs: childStat.mtimeMs,
-            path: child,
-            size: childStat.size,
-          },
-        ],
-        [
-          origin,
-          {
-            mtimeMs: originStat.mtimeMs,
-            path: origin,
-            size: originStat.size,
-          },
-        ],
+      const expected = originMap(origin, statFingerprint(origin, originStat), [
+        childFp,
       ]);
 
       nodeFs.writeFileSync(
@@ -81,6 +81,16 @@ describe('hasMatchingTreeOrigin', () => {
       nodeFs.rmSync(nodePath.join(origin, 'b.ts'));
       nodeFs.rmSync(child);
       expect(hasMatchingTreeOrigin(expected, origin)).toBe(false);
+
+      const otherPath = nodePath.join(origin, 'other.ts');
+      nodeFs.writeFileSync(otherPath, 'export const other = 1;\n');
+      const updatedOriginStat = nodeFs.lstatSync(origin);
+      const mismatchedKeyExpected = originMap(
+        origin,
+        statFingerprint(origin, updatedOriginStat),
+        [childFp]
+      );
+      expect(hasMatchingTreeOrigin(mismatchedKeyExpected, origin)).toBe(false);
     } finally {
       await fixture.rm();
     }
@@ -93,60 +103,43 @@ describe('hasMatchingTreeOrigin', () => {
 
     try {
       const origin = nodePath.join(fixture.path, 'src');
-      const originStat = nodeFs.statSync(origin);
+      const originStat = nodeFs.lstatSync(origin);
       const child = nodePath.join(origin, 'a.ts');
-      const childStat = nodeFs.statSync(child);
-      const modifiedSize = new Map([
-        [
-          child,
-          {
-            mtimeMs: childStat.mtimeMs,
-            path: child,
-            size: childStat.size,
-          },
-        ],
-        [
-          origin,
-          {
-            mtimeMs: originStat.mtimeMs,
-            path: origin,
-            size: originStat.size + 1,
-          },
-        ],
-      ]);
+      const childFp = statFingerprint(child, nodeFs.lstatSync(child));
+
+      const modifiedSize = originMap(
+        origin,
+        {
+          mtimeMs: originStat.mtimeMs,
+          path: origin,
+          size: originStat.size + 1,
+        },
+        [childFp]
+      );
       expect(hasMatchingTreeOrigin(modifiedSize, origin)).toBe(false);
 
-      const modifiedMtime = new Map([
-        [
-          child,
-          {
-            mtimeMs: childStat.mtimeMs,
-            path: child,
-            size: childStat.size,
-          },
-        ],
-        [
-          origin,
-          {
-            mtimeMs: originStat.mtimeMs + 5000,
-            path: origin,
-            size: originStat.size,
-          },
-        ],
-      ]);
+      const modifiedMtime = originMap(
+        origin,
+        {
+          mtimeMs: originStat.mtimeMs + 5000,
+          path: origin,
+          size: originStat.size,
+        },
+        [childFp]
+      );
       expect(hasMatchingTreeOrigin(modifiedMtime, origin)).toBe(false);
 
       const missing = nodePath.join(fixture.path, 'missing');
       expect(hasMatchingTreeOrigin(modifiedMtime, missing)).toBe(false);
       expect(
         hasMatchingTreeOrigin(
-          new Map([[missing, { mtimeMs: 1234, path: missing, size: 50 }]]),
+          originMap(missing, { mtimeMs: 1234, path: missing, size: 50 }, []),
           missing
         )
       ).toBe(false);
       expect(
         hasMatchingTreeOrigin(
-          new Map([[missing, { mtimeMs: -1, path: missing, size: -1 }]]),
+          originMap(missing, { mtimeMs: -1, path: missing, size: -1 }, []),
           missing
         )
       ).toBe(true);
@@ -155,83 +148,55 @@ describe('hasMatchingTreeOrigin', () => {
     }
   });
 
-  it('matches when expected includes outside entries and origin has a trailing separator or a vanished child dirent mismatch', async () => {
+  it('matches broken symlinks via lstat and handles ELOOP safely', async () => {
     const fixture = await createFixture({
-      'package.json': '{}',
       'src/a.ts': 'export const a = 1;\n',
     });
 
     try {
       const origin = nodePath.join(fixture.path, 'src');
-      const originStat = nodeFs.statSync(origin);
       const child = nodePath.join(origin, 'a.ts');
-      const childStat = nodeFs.statSync(child);
-      const outside = nodePath.join(fixture.path, 'package.json');
-
-      const expectedWithOutside = new Map([
-        [
-          child,
-          { mtimeMs: childStat.mtimeMs, path: child, size: childStat.size },
-        ],
-        [
-          origin,
-          { mtimeMs: originStat.mtimeMs, path: origin, size: originStat.size },
-        ],
-        [outside, { mtimeMs: 1, path: outside, size: 2 }],
-      ]);
-      expect(hasMatchingTreeOrigin(expectedWithOutside, origin)).toBe(true);
-
-      const alteredChild = new Map([
-        [
-          child,
-          { mtimeMs: childStat.mtimeMs + 1, path: child, size: childStat.size },
-        ],
-        [
-          origin,
-          { mtimeMs: originStat.mtimeMs, path: origin, size: originStat.size },
-        ],
-      ]);
-      expect(hasMatchingTreeOrigin(alteredChild, origin)).toBe(false);
-
+      const childFp = statFingerprint(child, nodeFs.lstatSync(child));
       const brokenLink = nodePath.join(origin, 'broken-link.ts');
       await nodeFs.promises.symlink(
         nodePath.join(fixture.path, 'nonexistent.ts'),
         brokenLink
       );
-      const updatedOriginStat = nodeFs.statSync(origin);
-      const withBrokenLinkValid = new Map([
-        [brokenLink, { mtimeMs: -1, path: brokenLink, size: -1 }],
-        [
-          child,
-          { mtimeMs: childStat.mtimeMs, path: child, size: childStat.size },
-        ],
-        [
-          origin,
-          {
-            mtimeMs: updatedOriginStat.mtimeMs,
-            path: origin,
-            size: updatedOriginStat.size,
-          },
-        ],
+      const originFp = statFingerprint(origin, nodeFs.lstatSync(origin));
+      const brokenStat = nodeFs.lstatSync(brokenLink);
+      const brokenFp = statFingerprint(brokenLink, brokenStat);
+
+      const withBrokenLinkValid = originMap(origin, originFp, [
+        brokenFp,
+        childFp,
       ]);
       expect(hasMatchingTreeOrigin(withBrokenLinkValid, origin)).toBe(true);
 
-      const withBrokenLinkInvalid = new Map([
-        [brokenLink, { mtimeMs: 100, path: brokenLink, size: -1 }],
-        [
-          child,
-          { mtimeMs: childStat.mtimeMs, path: child, size: childStat.size },
-        ],
-        [
-          origin,
-          {
-            mtimeMs: updatedOriginStat.mtimeMs,
-            path: origin,
-            size: updatedOriginStat.size,
-          },
-        ],
+      const withBrokenLinkInvalid = originMap(origin, originFp, [
+        {
+          mtimeMs: brokenStat.mtimeMs + 100,
+          path: brokenLink,
+          size: brokenStat.size,
+        },
+        childFp,
       ]);
       expect(hasMatchingTreeOrigin(withBrokenLinkInvalid, origin)).toBe(false);
+
+      const alteredChildSize = originMap(origin, originFp, [
+        brokenFp,
+        { mtimeMs: childFp.mtimeMs, path: child, size: childFp.size + 1 },
+      ]);
+      expect(hasMatchingTreeOrigin(alteredChildSize, origin)).toBe(false);
+
+      const loopLink = nodePath.join(fixture.path, 'loop');
+      nodeFs.symlinkSync(loopLink, loopLink);
+      const loopChild = nodePath.join(loopLink, 'origin');
+      const loopExpected = originMap(
+        loopChild,
+        { mtimeMs: -1, path: loopChild, size: -1 },
+        []
+      );
+      expect(hasMatchingTreeOrigin(loopExpected, loopChild)).toBe(true);
     } finally {
       await fixture.rm();
     }

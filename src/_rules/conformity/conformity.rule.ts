@@ -1,7 +1,5 @@
 import type { Rule } from 'eslint';
 
-import nodePath from 'node:path';
-
 import type { TAnchoredOutcome } from './_conformity@shared/_types/anchored-outcome.type.js';
 
 import { discoverConfig } from './_stages/discover-config/index.js';
@@ -28,7 +26,7 @@ export function createConformity(packageVersion: string): Rule.RuleModule {
 
     const fileOverlays = new Map<string, string>();
     if (cached.overlayText !== null) {
-      fileOverlays.set(nodePath.resolve(context.filename), cached.overlayText);
+      fileOverlays.set(cached.filename, cached.overlayText);
     }
     const result = verifyProject({
       configPath: cached.configPath,
@@ -45,7 +43,7 @@ export function createConformity(packageVersion: string): Rule.RuleModule {
       overrideKey: cached.overlayKey,
       treeOrigins: result.treeOrigins,
     });
-    return result.byFile.get(nodePath.resolve(context.filename)) ?? [];
+    return result.byFile.get(cached.filename) ?? [];
   };
 
   return {

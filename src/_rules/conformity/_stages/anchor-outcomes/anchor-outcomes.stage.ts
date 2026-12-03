@@ -1,8 +1,8 @@
 import nodePath from 'node:path';
 
 import type { TSourceLocation } from '../../../../_src@shared/_utils/create-outcome/index.js';
+import type { TAnchoredOutcome } from '../../_conformity@shared/_types/anchored-outcome.type.js';
 import type {
-  TAnchoredOutcome,
   TAnchorOutcomesInput,
   TAnchorOutcomesResult,
 } from './anchor-outcomes.type.js';
@@ -33,11 +33,14 @@ export function anchorOutcomes(
       nodePath.relative(input.baseDirectory, anchorPath)
     );
     const isSameFile = elementRelative === anchorRelative;
+    const isConfigAnchor =
+      outcome.family === 'configuration' && anchorPath === input.configPath;
+    const isAnchoredAtTarget = isSameFile || isConfigAnchor;
     anchored.push({
       anchorPath,
       outcome,
       position:
-        isSameFile && outcome.position !== undefined
+        isAnchoredAtTarget && outcome.position !== undefined
           ? outcome.position
           : fileStart,
     });
