@@ -1,4 +1,4 @@
-import type { Statement } from 'oxc-parser';
+import type { Statement, TSImportEqualsDeclaration } from 'oxc-parser';
 
 import type { TModuleImport } from '../../../../../../../../_conformity@shared/_types/verification-model.type.js';
 import type { TImportedBinding } from '../../_extract-script-module-record@shared/_types/imported-binding.type.js';
@@ -17,6 +17,21 @@ export function extractStaticImports(
   const staticImports: TModuleImport[] = [];
   const bindingMap = new Map<string, TImportedBinding>();
 
+  const processImportEquals = (
+    declaration: TSImportEqualsDeclaration,
+    statementStart: number
+  ): void => {
+    const result = extractImportEquals(declaration, locator);
+    if (result === null) {
+      return;
+    }
+    staticImports.push({
+      ...result.staticImport,
+      position: locator(statementStart),
+    });
+    bindingMap.set(result.binding.localName, result.binding);
+  };
+
   const processStatement = (statement: Statement): void => {
     if (statement.type === 'ImportDeclaration') {
       const specifier = statement.source.value;
@@ -31,10 +46,14 @@ export function extractStaticImports(
       return;
     }
 
-    if (
-      statement.type === 'ExportAllDeclaration' ||
-      statement.type === 'ExportNamedDeclaration'
-    ) {
+    if (statement.type === 'ExportNamedDeclaration') {
+      if (
+        statement.source === null &&
+        statement.declaration?.type === 'TSImportEqualsDeclaration'
+      ) {
+        processImportEquals(statement.declaration, statement.start);
+        return;
+      }
       const exported = extractStaticExport(statement, locator);
       if (exported !== null) {
         staticImports.push(exported);
@@ -42,16 +61,17 @@ export function extractStaticImports(
       return;
     }
 
-    if (statement.type !== 'TSImportEqualsDeclaration') {
+    if (statement.type === 'ExportAllDeclaration') {
+      const exported = extractStaticExport(statement, locator);
+      if (exported !== null) {
+        staticImports.push(exported);
+      }
       return;
     }
 
-    const result = extractImportEquals(statement, locator);
-    if (result === null) {
-      return;
+    if (statement.type === 'TSImportEqualsDeclaration') {
+      processImportEquals(statement, statement.start);
     }
-    staticImports.push(result.staticImport);
-    bindingMap.set(result.binding.localName, result.binding);
   };
 
   for (const statement of body) {

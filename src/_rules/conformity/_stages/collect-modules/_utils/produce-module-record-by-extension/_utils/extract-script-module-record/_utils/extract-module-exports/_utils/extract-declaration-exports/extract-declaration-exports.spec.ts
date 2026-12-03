@@ -125,16 +125,121 @@ describe('extractDeclarationExports', () => {
     ]);
   });
 
-  it('extracts exported namespace declaration', () => {
-    const exports = parseAndExtractExports('export namespace N {}');
-    expect(exports).toEqual([
+  it('extracts exported namespace declaration with value and type space discrimination', () => {
+    const emptyExports = parseAndExtractExports('export namespace N {}');
+    expect(emptyExports).toEqual([
       {
         exportedName: 'N',
-        isTypeOnly: false,
+        isTypeOnly: true,
         origin: { symbolName: 'N', type: 'local-symbol' },
         position: { column: 18, line: 1 },
       },
     ]);
+
+    const valueExports = parseAndExtractExports(
+      'export namespace N { export const x = 1; }'
+    );
+    expect(valueExports[0]?.isTypeOnly).toBe(false);
+
+    const declareFunctionExports = parseAndExtractExports(
+      'export namespace N { export declare function f(): void; }'
+    );
+    expect(declareFunctionExports[0]?.isTypeOnly).toBe(false);
+
+    const qualifiedExports = parseAndExtractExports(
+      'export namespace A.B { export const x = 1; }'
+    );
+    expect(qualifiedExports).toEqual([
+      {
+        exportedName: 'A',
+        isTypeOnly: false,
+        origin: { symbolName: 'A', type: 'local-symbol' },
+        position: { column: 18, line: 1 },
+      },
+    ]);
+
+    const moduleExports = parseAndExtractExports(
+      'export module Foo { export const x = 1; }'
+    );
+    expect(moduleExports).toEqual([
+      {
+        exportedName: 'Foo',
+        isTypeOnly: false,
+        origin: { symbolName: 'Foo', type: 'local-symbol' },
+        position: { column: 15, line: 1 },
+      },
+    ]);
+
+    const nestedValueExports = parseAndExtractExports(
+      'export namespace Outer { namespace Inner { const y = 1; } }'
+    );
+    expect(nestedValueExports[0]?.isTypeOnly).toBe(false);
+
+    const nestedTypeExports = parseAndExtractExports(
+      'export namespace Outer { namespace Inner { type T = string; } }'
+    );
+    expect(nestedTypeExports[0]?.isTypeOnly).toBe(true);
+  });
+
+  it('preserves both type and function exports under declaration merging regardless of order', () => {
+    for (const code of [
+      'export type Foo = string; export function Foo() {}',
+      'export function Foo() {} export type Foo = string;',
+    ]) {
+      const result = parseSync('test.ts', code, {
+        lang: 'ts',
+        sourceType: 'module',
+      });
+      const locator = createSourceLocator(code);
+      const exports: TModuleExport[] = [];
+      const seenExportNames = new Set<string>();
+      for (const statement of result.program.body) {
+        if (
+          statement.type === 'ExportNamedDeclaration' &&
+          statement.declaration !== null
+        ) {
+          extractDeclarationExports(
+            statement.declaration,
+            locator,
+            exports,
+            seenExportNames
+          );
+        }
+      }
+      expect(exports).toHaveLength(2);
+      expect(exports.some((item) => item.isTypeOnly)).toBe(true);
+      expect(exports.some((item) => !item.isTypeOnly)).toBe(true);
+    }
+  });
+
+  it('extracts export import = require as imported-binding re-export', () => {
+    const valueExports = parseAndExtractExports(
+      "export import a = require('./mod');"
+    );
+    expect(valueExports).toEqual([
+      {
+        exportedName: 'a',
+        isTypeOnly: false,
+        origin: {
+          importedName: '=',
+          specifier: './mod',
+          type: 'imported-binding',
+        },
+        position: { column: 8, line: 1 },
+      },
+    ]);
+
+    const typeExports = parseAndExtractExports(
+      "export import type a = require('./mod');"
+    );
+    expect(typeExports[0]?.isTypeOnly).toBe(true);
+    expect(typeExports[0]?.origin).toEqual({
+      importedName: '=',
+      specifier: './mod',
+      type: 'imported-binding',
+    });
+
+    expect(parseAndExtractExports('export import a = Ns.Val;')).toEqual([]);
   });
 
   it('extracts array, object, assignment, and rest pattern variable exports and skips ambient modules', () => {

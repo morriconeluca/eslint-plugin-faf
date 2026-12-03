@@ -6,9 +6,11 @@ import type {
   Statement,
   TSEnumDeclaration,
   TSGlobalDeclaration,
+  TSImportEqualsDeclaration,
   TSInterfaceDeclaration,
   TSModuleDeclaration,
   TSTypeAliasDeclaration,
+  TSTypeName,
   VariableDeclaration,
 } from 'oxc-parser';
 
@@ -17,6 +19,7 @@ import type { TSourceLocator } from '../../../../_extract-script-module-record@s
 
 import {
   DEFAULT_NAME,
+  IMPORTED_BINDING_ORIGIN,
   LOCAL_SYMBOL_ORIGIN,
 } from '../../_extract-module-exports@shared/_constants/module-exports.constant.js';
 
@@ -30,6 +33,30 @@ export function extractDeclarationExports(
     readonly name: string;
     readonly start: number;
   };
+
+  const VALUE_STATEMENT_TYPES = new Set([
+    'ClassDeclaration',
+    'FunctionDeclaration',
+    'TSDeclareFunction',
+    'TSEnumDeclaration',
+    'VariableDeclaration',
+  ]);
+
+  const isValueStatement = (statement: Statement): boolean => {
+    const inner =
+      statement.type === 'ExportNamedDeclaration' &&
+      statement.declaration !== null
+        ? statement.declaration
+        : statement;
+
+    return (
+      VALUE_STATEMENT_TYPES.has(inner.type) ||
+      (inner.type === 'TSModuleDeclaration' && hasValueDeclaration(inner.body))
+    );
+  };
+
+  const hasValueDeclaration = (body: TSModuleDeclaration['body']): boolean =>
+    body !== null && body.body.some((statement) => isValueStatement(statement));
 
   const collectPatternIdentifiers = (
     pattern: BindingPattern | BindingRestElement,
@@ -86,7 +113,6 @@ export function extractDeclarationExports(
   const extractTypeExports = (
     target: TSInterfaceDeclaration | TSTypeAliasDeclaration
   ): void => {
-    seenExportNames.add(target.id.name);
     exports.push({
       exportedName: target.id.name,
       isTypeOnly: true,
@@ -123,15 +149,43 @@ export function extractDeclarationExports(
   const extractNamespaceExports = (
     target: TSGlobalDeclaration | TSModuleDeclaration
   ): void => {
-    if (target.kind !== 'namespace' || target.id.type !== 'Identifier') {
+    if (target.kind === 'global') {
       return;
     }
-    seenExportNames.add(target.id.name);
+    let rootId: TSModuleDeclaration['id'] | TSTypeName = target.id;
+    while (rootId.type === 'TSQualifiedName') {
+      rootId = rootId.left;
+    }
+    if (rootId.type !== 'Identifier') {
+      return;
+    }
+    const isTypeOnly = !hasValueDeclaration(target.body);
+    if (!isTypeOnly) {
+      seenExportNames.add(rootId.name);
+    }
+    exports.push({
+      exportedName: rootId.name,
+      isTypeOnly,
+      origin: { symbolName: rootId.name, type: LOCAL_SYMBOL_ORIGIN },
+      position: locator(rootId.start),
+    });
+  };
+
+  const extractImportEqualsExports = (
+    target: TSImportEqualsDeclaration
+  ): void => {
+    if (target.moduleReference.type !== 'TSExternalModuleReference') {
+      return;
+    }
     exports.push({
       exportedName: target.id.name,
-      isTypeOnly: false,
-      origin: { symbolName: target.id.name, type: LOCAL_SYMBOL_ORIGIN },
-      position: locator(target.id.start),
+      isTypeOnly: target.importKind === 'type',
+      origin: {
+        importedName: '=',
+        specifier: target.moduleReference.expression.value,
+        type: IMPORTED_BINDING_ORIGIN,
+      },
+      position: locator(target.start),
     });
   };
 
@@ -163,6 +217,10 @@ export function extractDeclarationExports(
     }
     if (declaration.type === 'TSModuleDeclaration') {
       extractNamespaceExports(declaration);
+      return;
+    }
+    if (declaration.type === 'TSImportEqualsDeclaration') {
+      extractImportEqualsExports(declaration);
     }
   };
 

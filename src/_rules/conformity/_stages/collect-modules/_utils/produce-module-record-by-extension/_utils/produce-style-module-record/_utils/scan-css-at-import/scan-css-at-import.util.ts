@@ -83,17 +83,70 @@ export function scanCssAtImport(
       : readBareSpecifier(specifierStart);
   };
 
+  const skipBlockComment = (cursor: number): number => {
+    const closeIndex = text.indexOf('*/', cursor + 2);
+    return closeIndex === -1 ? text.length : closeIndex + 2;
+  };
+
+  const skipQuotedString = (cursor: number, quote: string): number => {
+    let index = cursor + 1;
+    while (index < text.length) {
+      const char = text[index];
+      if (char === '\\') {
+        index += 2;
+      } else if (char === quote || char === '\n' || char === '\r') {
+        return Math.min(index + 1, text.length);
+      } else {
+        index += 1;
+      }
+    }
+    return text.length;
+  };
+
+  const skipWhitespaceAndComments = (cursor: number): number => {
+    let index = cursor;
+    while (index < text.length) {
+      const char = text[index];
+      const isInlineSpace = char === ' ' || char === '\t' || char === '\f';
+      const isLineSpace = !isSass && (char === '\n' || char === '\r');
+      if (isInlineSpace || isLineSpace) {
+        index += 1;
+      } else if (char === '/' && text[index + 1] === '*') {
+        index = skipBlockComment(index);
+      } else {
+        break;
+      }
+    }
+    return index;
+  };
+
+  const isStatementStop = (char: string): boolean =>
+    STATEMENT_TERMINATORS.includes(char) ||
+    (isSass && SASS_NEWLINES.includes(char));
+
+  const advanceStatementCursor = (statementEnd: number): number => {
+    const char = text[statementEnd] ?? '';
+    if (char === '/' && text[statementEnd + 1] === '*') {
+      return skipBlockComment(statementEnd);
+    }
+    if (char === '"' || char === "'") {
+      return skipQuotedString(statementEnd, char);
+    }
+    return statementEnd + 1;
+  };
+
   const skipAtImportStatement = (specifierEnd: number): number => {
     let statementEnd = specifierEnd;
     while (statementEnd < text.length) {
       const char = text[statementEnd] ?? '';
-      if (
-        STATEMENT_TERMINATORS.includes(char) ||
-        (isSass && SASS_NEWLINES.includes(char))
-      ) {
+      const isCommentOrString =
+        (char === '/' && text[statementEnd + 1] === '*') ||
+        char === '"' ||
+        char === "'";
+      if (!isCommentOrString && isStatementStop(char)) {
         break;
       }
-      statementEnd += 1;
+      statementEnd = advanceStatementCursor(statementEnd);
     }
 
     return text[statementEnd] === ';' ? statementEnd + 1 : statementEnd;
@@ -112,15 +165,11 @@ export function scanCssAtImport(
     return { nextIndex: startIndex };
   }
 
-  let contentStart = startIndex + 7;
-  while (
-    contentStart < text.length &&
-    (text[contentStart] === ' ' || text[contentStart] === '\t')
-  ) {
-    contentStart += 1;
-  }
-
-  if (contentStart >= text.length) {
+  const contentStart = skipWhitespaceAndComments(startIndex + 7);
+  const isMissingOnLine =
+    contentStart >= text.length ||
+    (isSass && SASS_NEWLINES.includes(text[contentStart] ?? ''));
+  if (isMissingOnLine) {
     return { nextIndex: startIndex };
   }
 

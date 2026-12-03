@@ -97,4 +97,28 @@ describe('readModuleText', () => {
       await fixture.rm();
     }
   });
+
+  it('skips UTF-8 decoding for binary assets while still checking existence and readability', async () => {
+    const fixture = await createFixture({
+      'src/logo.png': Buffer.from([0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE]),
+    });
+    const logoPath = nodePath.join(fixture.path, 'src/logo.png');
+    try {
+      expect(readModuleText(fixture.path, 'src/logo.png')).toEqual({
+        status: 'text',
+        text: '',
+      });
+      expect(readModuleText(fixture.path, 'src/missing.png')).toEqual({
+        reason: 'File is missing',
+        status: 'missing',
+      });
+      nodeFs.chmodSync(logoPath, 0);
+      expect(readModuleText(fixture.path, 'src/logo.png').status).toBe(
+        'unreadable'
+      );
+    } finally {
+      nodeFs.chmodSync(logoPath, 0o600);
+      await fixture.rm();
+    }
+  });
 });

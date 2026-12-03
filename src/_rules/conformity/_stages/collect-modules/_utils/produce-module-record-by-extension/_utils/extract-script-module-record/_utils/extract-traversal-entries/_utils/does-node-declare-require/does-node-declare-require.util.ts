@@ -11,6 +11,59 @@ export function doesNodeDeclareRequire(
   node: TAstNode,
   name: string = REQUIRE_NAME
 ): boolean {
+  const FOR_NODE_TYPES = new Set([
+    'ForInStatement',
+    'ForOfStatement',
+    'ForStatement',
+  ]);
+
+  const VALUE_NAMESPACE_MEMBER_TYPES = new Set([
+    'ClassDeclaration',
+    'FunctionDeclaration',
+    'TSDeclareFunction',
+    'TSEnumDeclaration',
+    'VariableDeclaration',
+  ]);
+
+  const getRootNamespaceName = (id: TAstNode): null | string => {
+    let current = id;
+    while (current.type === 'TSQualifiedName') {
+      const left = current['left'];
+      if (!isAstNode(left)) {
+        return null;
+      }
+      current = left;
+    }
+    return current.type === 'Identifier' && typeof current['name'] === 'string'
+      ? current['name']
+      : null;
+  };
+
+  const isValueNamespaceMember = (statement: TAstNode): boolean => {
+    const inner =
+      statement.type === 'ExportNamedDeclaration' &&
+      isAstNode(statement['declaration'])
+        ? statement['declaration']
+        : statement;
+
+    return (
+      VALUE_NAMESPACE_MEMBER_TYPES.has(inner.type) ||
+      (inner.type === 'TSModuleDeclaration' &&
+        isAstNode(inner['body']) &&
+        hasNamespaceValueDeclaration(inner['body']))
+    );
+  };
+
+  const hasNamespaceValueDeclaration = (body: TAstNode): boolean => {
+    const statements = body['body'];
+    return (
+      Array.isArray(statements) &&
+      statements.some(
+        (statement) => isAstNode(statement) && isValueNamespaceMember(statement)
+      )
+    );
+  };
+
   const doesPatternBindRequire = (pattern: TAstNode): boolean => {
     let current = pattern;
     while (
@@ -62,13 +115,42 @@ export function doesNodeDeclareRequire(
       'ClassDeclaration',
       'FunctionDeclaration',
       'TSEnumDeclaration',
-      'TSModuleDeclaration',
     ]);
     if (targetTypes.has(statement.type)) {
       const id = statement['id'];
       return isAstNode(id) && id['name'] === name;
     }
+    if (statement.type === 'TSModuleDeclaration') {
+      if (statement['kind'] === 'global') {
+        return false;
+      }
+      const id = statement['id'];
+      const body = statement['body'];
+      return (
+        isAstNode(id) &&
+        isAstNode(body) &&
+        getRootNamespaceName(id) === name &&
+        hasNamespaceValueDeclaration(body)
+      );
+    }
     return false;
+  };
+
+  const doesImportDeclareRequire = (statement: TAstNode): boolean => {
+    if (statement['importKind'] === 'type') {
+      return false;
+    }
+    const specifiers = statement['specifiers'];
+    return (
+      Array.isArray(specifiers) &&
+      specifiers.some(
+        (specifier) =>
+          isAstNode(specifier) &&
+          specifier['importKind'] !== 'type' &&
+          isAstNode(specifier['local']) &&
+          specifier['local']['name'] === name
+      )
+    );
   };
 
   const doesStatementDeclareRequire = (statement: TAstNode): boolean => {
@@ -89,20 +171,15 @@ export function doesNodeDeclareRequire(
       );
     }
     if (statement.type === 'ImportDeclaration') {
-      const specifiers = statement['specifiers'];
-      return (
-        Array.isArray(specifiers) &&
-        specifiers.some(
-          (specifier) =>
-            isAstNode(specifier) &&
-            isAstNode(specifier['local']) &&
-            specifier['local']['name'] === name
-        )
-      );
+      return doesImportDeclareRequire(statement);
     }
     if (statement.type === 'TSImportEqualsDeclaration') {
       const id = statement['id'];
-      return isAstNode(id) && id['name'] === name;
+      return (
+        statement['importKind'] !== 'type' &&
+        isAstNode(id) &&
+        id['name'] === name
+      );
     }
     return doesTargetDeclareRequire(statement);
   };
@@ -113,7 +190,7 @@ export function doesNodeDeclareRequire(
       return true;
     }
     const parameters = functionNode['params'];
-    if (
+    return (
       Array.isArray(parameters) &&
       parameters.some(
         (parameter) =>
@@ -121,35 +198,38 @@ export function doesNodeDeclareRequire(
           BINDING_PATTERN_TYPES.has(parameter.type) &&
           doesPatternBindRequire(parameter)
       )
-    ) {
-      return true;
-    }
-    const body = functionNode['body'];
-    if (isAstNode(body)) {
-      const inner = body['body'];
-      if (Array.isArray(inner)) {
-        return inner.some(
-          (statement) =>
-            isAstNode(statement) && doesStatementDeclareRequire(statement)
-        );
-      }
-    }
-    return false;
+    );
+  };
+
+  const doesForDeclareRequire = (forNode: TAstNode): boolean => {
+    const header =
+      forNode.type === 'ForStatement' ? forNode['init'] : forNode['left'];
+    return isAstNode(header) && doesStatementDeclareRequire(header);
+  };
+
+  const doesBlockDeclareRequire = (blockNode: TAstNode): boolean => {
+    const body = blockNode['body'];
+    return (
+      Array.isArray(body) &&
+      body.some(
+        (statement) =>
+          isAstNode(statement) && doesStatementDeclareRequire(statement)
+      )
+    );
   };
 
   const doesTargetNodeDeclareRequire = (): boolean => {
     if (node.type === 'Program' || node.type === 'BlockStatement') {
-      const body = node['body'];
-      return (
-        Array.isArray(body) &&
-        body.some(
-          (statement) =>
-            isAstNode(statement) && doesStatementDeclareRequire(statement)
-        )
-      );
+      return doesBlockDeclareRequire(node);
+    }
+    if (node.type === 'VariableDeclaration') {
+      return doesStatementDeclareRequire(node);
     }
     if (FUNCTION_AST_TYPES.has(node.type)) {
       return doesFunctionDeclareRequire(node);
+    }
+    if (FOR_NODE_TYPES.has(node.type)) {
+      return doesForDeclareRequire(node);
     }
     if (node.type === 'CatchClause') {
       const parameter = node['param'];

@@ -1,4 +1,7 @@
-import type { ExportDefaultDeclaration } from 'oxc-parser';
+import type {
+  ExportDefaultDeclaration,
+  Function as OxcFunction,
+} from 'oxc-parser';
 
 import type { TRootSymbol } from '../../../../../../../../../../_conformity@shared/_types/verification-model.type.js';
 import type { TSourceLocator } from '../../../../_extract-script-module-record@shared/_utils/create-source-locator/index.js';
@@ -11,6 +14,7 @@ export function extractDefaultDeclaration(
   importedNames: ReadonlySet<string>
 ): void {
   const declaration = statement.declaration;
+
   if (declaration.type === 'ClassDeclaration') {
     const name = declaration.id?.name ?? 'default';
     symbols.push({
@@ -20,8 +24,13 @@ export function extractDefaultDeclaration(
     });
     return;
   }
-  if (declaration.type === 'FunctionDeclaration') {
-    if (declaration.id === null) {
+
+  const extractDefaultFunctionSymbol = (function_: OxcFunction): void => {
+    if (function_.id === null) {
+      if (seenFunctions.has('default')) {
+        return;
+      }
+      seenFunctions.add('default');
       symbols.push({
         name: 'default',
         position: locator(statement.start),
@@ -29,15 +38,30 @@ export function extractDefaultDeclaration(
       });
       return;
     }
-    const name = declaration.id.name;
+    const name = function_.id.name;
     if (seenFunctions.has(name)) {
       return;
     }
     seenFunctions.add(name);
     symbols.push({
       name,
-      position: locator(declaration.id.start),
+      position: locator(function_.id.start),
       space: 'value',
+    });
+  };
+
+  if (
+    declaration.type === 'FunctionDeclaration' ||
+    declaration.type === 'TSDeclareFunction'
+  ) {
+    extractDefaultFunctionSymbol(declaration);
+    return;
+  }
+  if (declaration.type === 'TSInterfaceDeclaration') {
+    symbols.push({
+      name: declaration.id.name,
+      position: locator(declaration.id.start),
+      space: 'type',
     });
     return;
   }

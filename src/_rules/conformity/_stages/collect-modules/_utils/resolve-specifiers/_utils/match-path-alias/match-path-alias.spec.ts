@@ -122,6 +122,31 @@ describe('matchPathAlias', () => {
     expect(result?.alias.targets).toEqual(['first/target']);
   });
 
+  it('respects alias.hasWildcard when defined', () => {
+    const wildcardOnly: TEffectivePathAlias = {
+      hasWildcard: true,
+      prefix: '#wild',
+      source: 'package.json#imports',
+      targets: ['src/_wild'],
+    };
+    const exactOnly: TEffectivePathAlias = {
+      hasWildcard: false,
+      prefix: '#exact',
+      source: 'package.json#imports',
+      targets: ['src/_exact.ts'],
+    };
+
+    expect(matchPathAlias('#wild', [wildcardOnly])).toBeNull();
+    expect(matchPathAlias('#wild/sub', [wildcardOnly])?.targets).toEqual([
+      'src/_wild/sub',
+    ]);
+
+    expect(matchPathAlias('#exact', [exactOnly])?.targets).toEqual([
+      'src/_exact.ts',
+    ]);
+    expect(matchPathAlias('#exact/sub', [exactOnly])).toBeNull();
+  });
+
   it('strips trailing slashes and handles empty target bases when applying suffix', () => {
     const slashAndEmptyAlias: TEffectivePathAlias = {
       prefix: '#base',

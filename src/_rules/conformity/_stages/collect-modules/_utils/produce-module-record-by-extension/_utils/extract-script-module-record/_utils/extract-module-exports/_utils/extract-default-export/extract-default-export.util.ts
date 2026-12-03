@@ -23,7 +23,11 @@ export function extractDefaultExport(
   const declaration = statement.declaration;
   const position = locator(statement.start);
 
-  if (declaration.type === 'ClassDeclaration') {
+  if (
+    declaration.type === 'ClassDeclaration' ||
+    declaration.type === 'FunctionDeclaration' ||
+    declaration.type === 'TSDeclareFunction'
+  ) {
     const symbolName = declaration.id?.name ?? DEFAULT_NAME;
     return {
       exportedName: DEFAULT_NAME,
@@ -33,18 +37,16 @@ export function extractDefaultExport(
     };
   }
 
-  if (declaration.type === 'FunctionDeclaration') {
-    const symbolName = declaration.id?.name ?? DEFAULT_NAME;
+  if (declaration.type === 'TSInterfaceDeclaration') {
     return {
       exportedName: DEFAULT_NAME,
-      isTypeOnly: false,
-      origin: { symbolName, type: LOCAL_SYMBOL_ORIGIN },
+      isTypeOnly: true,
+      origin: { symbolName: declaration.id.name, type: LOCAL_SYMBOL_ORIGIN },
       position,
     };
   }
 
-  if (declaration.type === 'Identifier') {
-    const name = declaration.name;
+  const extractIdentifierDefaultExport = (name: string): TModuleExport => {
     const binding = importedBindings.get(name);
     if (binding !== undefined) {
       if (binding.isNamespace) {
@@ -76,6 +78,10 @@ export function extractDefaultExport(
       origin: { symbolName: name, type: LOCAL_SYMBOL_ORIGIN },
       position,
     };
+  };
+
+  if (declaration.type === 'Identifier') {
+    return extractIdentifierDefaultExport(declaration.name);
   }
 
   return {

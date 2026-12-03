@@ -105,6 +105,23 @@ describe('classifyResolutionTarget', () => {
     });
   });
 
+  it('reports discordance when resolved local file falls in a sibling dot-suffixed directory', () => {
+    const result = classifyResolutionTarget({
+      aliasAlternatives: ['src/_src@shared'],
+      aliasUsed: '#shared',
+      canonicalBase,
+      resolveResult: {
+        path: '/repo/src/_src@shared.evil/rogue.ts',
+      },
+      specifier: '#shared',
+    });
+
+    expect(result).toEqual({
+      reason: 'Path alias resolution falls outside the declared alias targets',
+      type: 'unresolved',
+    });
+  });
+
   it('reports discordance when resolved local file does not fall into any alias alternative', () => {
     const result = classifyResolutionTarget({
       aliasAlternatives: ['src/shared/unit'],
