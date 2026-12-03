@@ -9,85 +9,91 @@ import { compareOrdinal } from '../../../../../../_conformity@shared/_utils/comp
 export function buildDependencyGraphIndex(
   model: TVerificationModel
 ): TDependencyGraphIndex {
-  const collectLogicalNodePaths = (): readonly string[] => {
+  type TLogicalNodeInfo = {
+    readonly index: number;
+    readonly treeOrigin: string;
+  };
+
+  const collectLogicalNodes = (): {
+    readonly logicalPaths: readonly string[];
+    readonly treeOriginByPath: ReadonlyMap<string, string>;
+  } => {
     const paths: string[] = [];
-    for (const item of model.basis.inventory.items) {
-      if (item.kind !== 'file' || item.treeOrigin === null) {
+    const treeOriginByPath = new Map<string, string>();
+    const fileItems = model.basis.inventory.items.filter(
+      (item) => item.kind === 'file' && item.treeOrigin !== null
+    );
+    for (const item of fileItems) {
+      const classification = model.taxonomy.byItemId.get(item.id);
+      const isExcluded =
+        classification === undefined ||
+        classification.nodeKind === null ||
+        classification.nodeKind === 'foreign-node';
+      if (isExcluded || item.treeOrigin === null) {
         continue;
       }
-      const classification = model.taxonomy.byItemId.get(item.id);
-      if (
-        classification !== undefined &&
-        classification.nodeKind !== null &&
-        classification.nodeKind !== 'foreign-node'
-      ) {
-        paths.push(item.path);
-      }
+
+      paths.push(item.path);
+      treeOriginByPath.set(item.path, item.treeOrigin);
     }
     const sorted = [...paths];
     sorted.sort(compareOrdinal);
-    return sorted;
+    return { logicalPaths: sorted, treeOriginByPath };
   };
 
-  const logicalPaths = collectLogicalNodePaths();
+  const { logicalPaths, treeOriginByPath } = collectLogicalNodes();
   const nodeCount = logicalPaths.length;
 
-  const pathToIndex = new Map<string, number>();
+  const nodeInfoByPath = new Map<string, TLogicalNodeInfo>();
   for (const [index, logicalPath] of logicalPaths.entries()) {
-    pathToIndex.set(logicalPath, index);
+    nodeInfoByPath.set(logicalPath, {
+      index,
+      treeOrigin: treeOriginByPath.get(logicalPath) ?? '',
+    });
   }
 
   const adjacency: number[][] = Array.from({ length: nodeCount }, () => []);
-  const reverseAdjacency: number[][] = Array.from(
-    { length: nodeCount },
-    () => []
-  );
   const selfLoopSet = new Set<number>();
   const edgeBySourceAndDestination = new Map<string, TEdgeMetadata>();
 
   for (const edge of model.graph.edgeMetadata) {
-    const sourceIndex = pathToIndex.get(edge.sourcePath);
-    const targetIndex = pathToIndex.get(edge.destinationPath);
-    if (sourceIndex === undefined || targetIndex === undefined) {
+    const sourceInfo = nodeInfoByPath.get(edge.sourcePath);
+    const targetInfo = nodeInfoByPath.get(edge.destinationPath);
+    if (
+      sourceInfo === undefined ||
+      targetInfo === undefined ||
+      sourceInfo.treeOrigin !== targetInfo.treeOrigin
+    ) {
       continue;
     }
     const key = `${edge.sourcePath}\0${edge.destinationPath}`;
     if (!edgeBySourceAndDestination.has(key)) {
       edgeBySourceAndDestination.set(key, edge);
     }
-    if (sourceIndex === targetIndex) {
-      selfLoopSet.add(sourceIndex);
+    if (sourceInfo.index === targetInfo.index) {
+      selfLoopSet.add(sourceInfo.index);
     } else {
-      adjacency[sourceIndex]?.push(targetIndex);
-      reverseAdjacency[targetIndex]?.push(sourceIndex);
+      adjacency[sourceInfo.index]?.push(targetInfo.index);
     }
   }
 
-  const [cleanAdjacency = [], cleanReverseAdjacency = []] = [
-    adjacency,
-    reverseAdjacency,
-  ].map((matrix) =>
-    matrix.map((row) => {
-      const sorted = [...row];
-      sorted.sort(
-        (leftNeighbor, rightNeighbor) => leftNeighbor - rightNeighbor
-      );
-      const deduped: number[] = [];
-      for (const neighbor of sorted) {
-        if (deduped.at(-1) !== neighbor) {
-          deduped.push(neighbor);
-        }
+  const cleanAdjacency = adjacency.map((row) => {
+    const sorted = [...row];
+    sorted.sort((leftNeighbor, rightNeighbor) => leftNeighbor - rightNeighbor);
+    const deduped: number[] = [];
+    for (const neighbor of sorted) {
+      if (deduped.at(-1) !== neighbor) {
+        deduped.push(neighbor);
       }
-      return deduped;
-    })
-  );
+    }
+    return deduped;
+  });
 
   return {
     adjacency: cleanAdjacency,
     edgeBySourceAndDestination,
     logicalPaths,
     nodeCount,
-    revAdjacency: cleanReverseAdjacency,
     selfLoopSet,
   };
 }

@@ -37,6 +37,22 @@ const resolveEnclosingFragment = (
     : undefined;
 };
 
+const isExemptInsideSource = (
+  firstStepSource: null | TInventoryItem,
+  taxonomy: TTaxonomyModel
+): boolean => {
+  if (firstStepSource === null || firstStepSource.kind === 'file') {
+    return true;
+  }
+  const firstStepDomainKind = taxonomy.byItemId.get(
+    firstStepSource.id
+  )?.domainKind;
+  return (
+    firstStepDomainKind === 'category' ||
+    firstStepDomainKind === 'fractal-branch'
+  );
+};
+
 export function checkEdgeEncapsulation(
   edge: TEdgeMetadata,
   inventory: TInventory,
@@ -56,7 +72,13 @@ export function checkEdgeEncapsulation(
     edge.destinationPath,
     inventory
   );
-  if (!geometry.sameTree || geometry.isSourceInside(parentItem)) {
+  if (!geometry.sameTree) {
+    return undefined;
+  }
+  if (
+    geometry.isSourceInside(parentItem) &&
+    isExemptInsideSource(geometry.firstStepSource, taxonomy)
+  ) {
     return undefined;
   }
 

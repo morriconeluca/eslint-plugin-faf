@@ -1,4 +1,3 @@
-import type { TEdgeMetadata } from '../../../../_conformity@shared/_types/verification-model.type.js';
 import type {
   TBranchViolationPath,
   TCandidateBranchSource,
@@ -18,7 +17,23 @@ export function findBranchViolationPaths(
     readonly visited: Set<number>;
   };
 
-  const { candidateSources, graph, isViolation } = input;
+  const {
+    candidateSources,
+    canExpandStartEdge,
+    getViolationScope,
+    graph,
+    isTraversable,
+    isViolation,
+  } = input;
+  const canStartFrom = canExpandStartEdge ?? ((): boolean => true);
+  const canTraverse = isTraversable ?? ((): boolean => true);
+  const resolveViolationScope =
+    getViolationScope ??
+    ((sourcePath: string, destinationPath: string): null | string =>
+      isViolation !== undefined && isViolation(sourcePath, destinationPath)
+        ? destinationPath
+        : null);
+  const emptyScopes = new Set<string>();
 
   const sortOutgoingEdges = (vertex: number): readonly number[] => {
     const start = graph.rowOffsets[vertex] ?? 0;
@@ -44,10 +59,49 @@ export function findBranchViolationPaths(
     return indices;
   };
 
-  const expandEdge = (
+  const exploreStartEdge = (
     edgeIndex: number,
-    chainToCurrent: readonly string[],
-    parentFirstEdge: TEdgeMetadata | undefined,
+    state: TExplorationState
+  ): void => {
+    const next = graph.columnTargets[edgeIndex];
+    const edge = graph.edgeMetadata[edgeIndex];
+    if (
+      next === undefined ||
+      edge === undefined ||
+      !canStartFrom(state.source.path, edge.destinationPath)
+    ) {
+      return;
+    }
+
+    const wasVisited = state.visited.has(next);
+    state.visited.add(next);
+    const chain = [state.source.path, edge.destinationPath];
+    const scope = resolveViolationScope(
+      state.source.path,
+      edge.destinationPath
+    );
+    if (scope !== null) {
+      state.violations.push({
+        chain,
+        firstEdge: edge,
+        sourcePath: state.source.path,
+        targetVertex: next,
+      });
+    }
+    if (wasVisited || !canTraverse(edge.destinationPath)) {
+      return;
+    }
+    state.queue.push({
+      chain,
+      current: next,
+      firstEdge: edge,
+      violatedScopes: scope === null ? emptyScopes : new Set([scope]),
+    });
+  };
+
+  const exploreQueuedEdge = (
+    edgeIndex: number,
+    parentItem: TQueueItem,
     state: TExplorationState
   ): void => {
     const next = graph.columnTargets[edgeIndex];
@@ -56,27 +110,31 @@ export function findBranchViolationPaths(
       return;
     }
     state.visited.add(next);
-
-    const initialEdge = parentFirstEdge ?? edge;
-    const chainToNext =
-      parentFirstEdge === undefined
-        ? [state.source.path, edge.destinationPath]
-        : [...chainToCurrent, edge.destinationPath];
-
-    if (isViolation(state.source.path, edge.destinationPath)) {
+    const chain = [...parentItem.chain, edge.destinationPath];
+    const scope = resolveViolationScope(
+      state.source.path,
+      edge.destinationPath
+    );
+    const isNewViolation =
+      scope !== null && !parentItem.violatedScopes.has(scope);
+    if (isNewViolation) {
       state.violations.push({
-        chain: chainToNext,
-        firstEdge: initialEdge,
+        chain,
+        firstEdge: parentItem.firstEdge,
         sourcePath: state.source.path,
         targetVertex: next,
       });
+    }
+    if (!canTraverse(edge.destinationPath)) {
       return;
     }
-
     state.queue.push({
-      chain: chainToNext,
+      chain,
       current: next,
-      firstEdge: initialEdge,
+      firstEdge: parentItem.firstEdge,
+      violatedScopes: isNewViolation
+        ? new Set([...parentItem.violatedScopes, scope])
+        : parentItem.violatedScopes,
     });
   };
 
@@ -92,14 +150,14 @@ export function findBranchViolationPaths(
     };
     const sourceOutgoing = sortedEdges[source.vertex] ?? [];
     for (const edgeIndex of sourceOutgoing) {
-      expandEdge(edgeIndex, [], undefined, state);
+      exploreStartEdge(edgeIndex, state);
     }
     let head = 0;
     let item = state.queue[head];
     while (item !== undefined) {
       const outgoing = sortedEdges[item.current] ?? [];
       for (const edgeIndex of outgoing) {
-        expandEdge(edgeIndex, item.chain, item.firstEdge, state);
+        exploreQueuedEdge(edgeIndex, item, state);
       }
       head += 1;
       item = state.queue[head];

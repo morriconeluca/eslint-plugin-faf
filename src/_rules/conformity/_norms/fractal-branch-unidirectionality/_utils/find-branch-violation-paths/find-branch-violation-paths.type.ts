@@ -58,14 +58,35 @@ export type TFindBranchViolationPathsInput = {
   readonly candidateSources: readonly TCandidateBranchSource[];
 
   /**
+   * Optional predicate controlling whether BFS may start from a direct outgoing edge of a candidate source.
+   */
+  readonly canExpandStartEdge?: (
+    sourcePath: string,
+    destinationPath: string
+  ) => boolean;
+
+  /**
+   * Optional predicate returning a violation scope identifier (or null if no violation).
+   */
+  readonly getViolationScope?: (
+    sourcePath: string,
+    destinationPath: string
+  ) => null | string;
+
+  /**
    * Project dependency graph in compressed sparse row layout.
    */
   readonly graph: TDependencyGraph;
 
   /**
+   * Optional predicate controlling whether BFS may traverse through a vertex as an intermediate hop.
+   */
+  readonly isTraversable?: (path: string) => boolean;
+
+  /**
    * Predicate evaluating whether a direct or transitive reachability edge violates unidirectionality.
    */
-  readonly isViolation: (
+  readonly isViolation?: (
     sourcePath: string,
     destinationPath: string
   ) => boolean;
@@ -89,4 +110,9 @@ export type TQueueItem = {
    * Metadata of the initial outgoing edge from the originating branch source.
    */
   readonly firstEdge: TEdgeMetadata;
+
+  /**
+   * Violation scopes already triggered along the path reaching this vertex.
+   */
+  readonly violatedScopes: ReadonlySet<string>;
 };

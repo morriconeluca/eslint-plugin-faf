@@ -14,29 +14,53 @@ export function checkRootAuthorizations(
   model: TVerificationModel,
   dependencyCycles: readonly TAcyclicityOutcome[]
 ): readonly TUnverifiedOutcome[] {
-  const { adjacency, fragmentCount, fragmentPaths, nodeToFragmentPath } =
+  const { adjacency, fragmentCount, nodeCount, nodePaths, nodeToFragmentPath } =
     buildRootAuthorizationGraph(model.basis.declarations.trees);
-  if (fragmentCount < 2) {
+  if (fragmentCount < 2 || nodeCount < 2) {
     return [];
   }
 
-  const sccs = computeSccs(fragmentCount, adjacency);
-  const cyclicFragmentSccs = sccs.filter((component) => component.length >= 2);
-  if (cyclicFragmentSccs.length === 0) {
-    return [];
-  }
+  const collectSortedFragments = (
+    component: readonly number[]
+  ): readonly string[] => {
+    const componentSet = new Set(component);
+    const fragments = new Set<string>();
+    for (const [nodeIndex, nodePath] of nodePaths.entries()) {
+      const fragmentPath = componentSet.has(nodeIndex)
+        ? nodeToFragmentPath.get(nodePath)
+        : undefined;
+      if (fragmentPath !== undefined) {
+        fragments.add(fragmentPath);
+      }
+    }
+    const sorted = [...fragments];
+    sorted.sort(compareOrdinal);
+    return sorted;
+  };
 
+  const cyclicSccs = computeSccs(nodeCount, adjacency).filter(
+    (component) => component.length >= 2
+  );
   const outcomes: TUnverifiedOutcome[] = [];
+  const reportedElements = new Set<string>();
 
-  for (const component of cyclicFragmentSccs) {
-    const names = fragmentPaths.filter((_, index) => component.includes(index));
-    names.sort(compareOrdinal);
-
-    if (isRootCycleExercised(names, dependencyCycles, nodeToFragmentPath)) {
+  for (const component of cyclicSccs) {
+    const fragmentNames = collectSortedFragments(component);
+    const [minPath = ''] = fragmentNames;
+    const shouldReport =
+      fragmentNames.length >= 2 &&
+      !reportedElements.has(minPath) &&
+      !isRootCycleExercised(
+        fragmentNames,
+        dependencyCycles,
+        nodeToFragmentPath,
+        model.graph
+      );
+    if (!shouldReport) {
       continue;
     }
 
-    const [minPath = ''] = names;
+    reportedElements.add(minPath);
     outcomes.push(
       createOutcome.unverified('unverified/cyclic-root-authorization', {
         element: minPath,
@@ -45,5 +69,6 @@ export function checkRootAuthorizations(
     );
   }
 
+  outcomes.sort((left, right) => compareOrdinal(left.element, right.element));
   return outcomes;
 }

@@ -55,6 +55,20 @@ const edge = (from: string, to: string): readonly [string, TTransition] => [
 
 const isTreeA = (path: string): boolean => path.startsWith('a/');
 
+const runParallelReEntry = (
+  first: readonly [string, TTransition],
+  second: readonly [string, TTransition],
+  isReversed: boolean
+) =>
+  findReEntryPaths({
+    candidateSources: ['a/start.ts'],
+    isTargetTree: isTreeA,
+    transitionsBySource: buildTransitions([
+      ...(isReversed ? [second, first] : [first, second]),
+      edge('b/mid.ts', 'a/end.ts'),
+    ]),
+  });
+
 describe('findReEntryPaths', () => {
   it('returns empty array when there are no candidate sources', () => {
     expect(
@@ -453,5 +467,61 @@ describe('findReEntryPaths', () => {
       ['a/target-mid.ts', 'a/target-quick.ts', 'a/target-slow.ts']
     );
     expect(equalStateQueue[1]?.candidate.importIndex).toBe(1);
+  });
+
+  it('breaks intermediate priority-queue ties deterministically by position, importIndex, and specifier under edge permutation', () => {
+    const positionFirst = extension(['a/start.ts', 'x.ts', 'b/mid.ts'], {
+      importIndex: 0,
+      line: 5,
+      specifier: '../a.js',
+    });
+    const positionSecond = extension(['a/start.ts', 'x.ts', 'b/mid.ts'], {
+      importIndex: 1,
+      line: 2,
+      specifier: '../b.js',
+    });
+    expect(runParallelReEntry(positionFirst, positionSecond, false)).toEqual(
+      runParallelReEntry(positionFirst, positionSecond, true)
+    );
+    expect(
+      runParallelReEntry(positionFirst, positionSecond, false)[0]?.candidate
+        .position
+    ).toEqual({ column: 1, line: 2 });
+
+    const indexFirst = extension(['a/start.ts', 'x.ts', 'b/mid.ts'], {
+      importIndex: 2,
+      line: 1,
+      specifier: '../a.js',
+    });
+    const indexSecond = extension(['a/start.ts', 'x.ts', 'b/mid.ts'], {
+      importIndex: 1,
+      line: 1,
+      specifier: '../b.js',
+    });
+    expect(runParallelReEntry(indexFirst, indexSecond, false)).toEqual(
+      runParallelReEntry(indexFirst, indexSecond, true)
+    );
+    expect(
+      runParallelReEntry(indexFirst, indexSecond, false)[0]?.candidate
+        .importIndex
+    ).toBe(1);
+
+    const specifierFirst = extension(['a/start.ts', 'x.ts', 'b/mid.ts'], {
+      importIndex: 0,
+      line: 1,
+      specifier: '../z.js',
+    });
+    const specifierSecond = extension(['a/start.ts', 'x.ts', 'b/mid.ts'], {
+      importIndex: 0,
+      line: 1,
+      specifier: '../a.js',
+    });
+    expect(runParallelReEntry(specifierFirst, specifierSecond, false)).toEqual(
+      runParallelReEntry(specifierFirst, specifierSecond, true)
+    );
+    expect(
+      runParallelReEntry(specifierFirst, specifierSecond, false)[0]?.candidate
+        .specifier
+    ).toBe('../a.js');
   });
 });

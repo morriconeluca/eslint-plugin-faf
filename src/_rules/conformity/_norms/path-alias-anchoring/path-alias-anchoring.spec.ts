@@ -755,6 +755,14 @@ describe('verifyPathAliasAnchoring', () => {
           sourcePath: 'src/high.ts',
           specifier: '#fallback/low.js',
         }),
+        createEdge({
+          aliasAlternatives: ['src/nonexistent'],
+          aliasUsed: '#fallback-invalid',
+          destinationPath: 'src/_src@shared/low.ts',
+          importIndex: 4,
+          sourcePath: 'src/high.ts',
+          specifier: '#fallback-invalid/low.js',
+        }),
       ],
       items,
     });
@@ -764,6 +772,235 @@ describe('verifyPathAliasAnchoring', () => {
       { specifier: '#empty/low.js' },
       { specifier: '#missing-base/low.js' },
       { specifier: '#other-base/low.js' },
+      { specifier: '#fallback-invalid/low.js' },
+    ]);
+  });
+
+  it('disambiguates exact vs wildcard aliases with same prefix using hasWildcard and clean specifier suffixes', () => {
+    const items: readonly TItemSpec[] = [
+      { id: 0, path: 'src/high.ts', treeOrigin: 'src' },
+      { id: 1, path: 'src/_src@shared/a.ts', treeOrigin: 'src' },
+      { id: 2, nodeKind: 'root-node', path: 'src/main.ts', treeOrigin: 'src' },
+      {
+        domainKind: 'fractal-branch',
+        id: 3,
+        path: 'src/_src@shared',
+        treeOrigin: 'src',
+      },
+      {
+        id: 4,
+        nodeKind: 'foreign-node',
+        path: 'src/static/doc.ts',
+        treeOrigin: 'src',
+      },
+      {
+        domainKind: 'foreign-domain',
+        id: 5,
+        path: 'src/static',
+        treeOrigin: 'src',
+      },
+    ];
+
+    const exactFirstModel = createTestModel({
+      aliases: [
+        {
+          hasWildcard: false,
+          prefix: '#shared',
+          source: 'package.json#imports',
+          targets: ['src/main.ts'],
+        },
+        {
+          hasWildcard: true,
+          prefix: '#shared',
+          source: 'package.json#imports',
+          targets: ['src/_src@shared'],
+        },
+        {
+          hasWildcard: false,
+          prefix: '#only-exact',
+          source: 'package.json#imports',
+          targets: ['src/_src@shared'],
+        },
+        {
+          hasWildcard: true,
+          prefix: '#foreign',
+          source: 'package.json#imports',
+          targets: ['src/static'],
+        },
+      ],
+      edges: [
+        createEdge({
+          aliasUsed: '#shared',
+          destinationPath: 'src/_src@shared/a.ts',
+          importIndex: 0,
+          sourcePath: 'src/high.ts',
+          specifier: '#shared/a.js?raw',
+        }),
+        createEdge({
+          aliasUsed: '#shared',
+          destinationPath: 'src/_src@shared/a.ts',
+          importIndex: 1,
+          sourcePath: 'src/high.ts',
+          specifier: '#shared/a.js#section',
+        }),
+        createEdge({
+          aliasUsed: '#shared',
+          destinationPath: 'src/_src@shared/a.ts',
+          importIndex: 2,
+          sourcePath: 'src/high.ts',
+          specifier: '#shared/a.js?raw#section',
+        }),
+        createEdge({
+          aliasUsed: '#shared',
+          destinationPath: 'src/_src@shared/a.ts',
+          importIndex: 3,
+          sourcePath: 'src/high.ts',
+          specifier: '#shared/a.js#section?raw',
+        }),
+        createEdge({
+          aliasUsed: '#shared',
+          destinationPath: 'src/main.ts',
+          importIndex: 4,
+          sourcePath: 'src/high.ts',
+          specifier: '#shared#hash',
+        }),
+        createEdge({
+          aliasUsed: '#shared',
+          destinationPath: 'src/main.ts',
+          importIndex: 5,
+          sourcePath: 'src/high.ts',
+          specifier: '#shared?raw',
+        }),
+        createEdge({
+          aliasUsed: '#shared',
+          destinationPath: 'src/main.ts',
+          importIndex: 6,
+          sourcePath: 'src/high.ts',
+          specifier: '#shared?raw#hash',
+        }),
+        createEdge({
+          aliasUsed: '#shared',
+          destinationPath: 'src/main.ts',
+          importIndex: 7,
+          sourcePath: 'src/high.ts',
+          specifier: '#shared#hash?raw',
+        }),
+        createEdge({
+          aliasUsed: '#only-exact',
+          destinationPath: 'src/_src@shared/a.ts',
+          importIndex: 8,
+          sourcePath: 'src/high.ts',
+          specifier: '#only-exact/a.js',
+        }),
+        createEdge({
+          aliasUsed: '#only-exact',
+          destinationPath: 'src/_src@shared/a.ts',
+          importIndex: 9,
+          sourcePath: 'src/high.ts',
+          specifier: '#other-specifier',
+        }),
+        createEdge({
+          aliasUsed: '#foreign',
+          destinationPath: 'src/static/doc.ts',
+          importIndex: 10,
+          sourcePath: 'src/high.ts',
+          specifier: '#foreign/doc.js',
+        }),
+      ],
+      items,
+    });
+
+    const exactFirstOutcomes = verifyPathAliasAnchoring(exactFirstModel);
+    expect(exactFirstOutcomes).toMatchObject([
+      { importIndex: 4, specifier: '#shared#hash' },
+      { importIndex: 5, specifier: '#shared?raw' },
+      { importIndex: 6, specifier: '#shared?raw#hash' },
+      { importIndex: 7, specifier: '#shared#hash?raw' },
+      { importIndex: 10, specifier: '#foreign/doc.js' },
+    ]);
+
+    const wildcardFirstModel = createTestModel({
+      aliases: [
+        {
+          hasWildcard: true,
+          prefix: '#shared',
+          source: 'package.json#imports',
+          targets: ['src/_src@shared'],
+        },
+        {
+          hasWildcard: false,
+          prefix: '#shared',
+          source: 'package.json#imports',
+          targets: ['src/main.ts'],
+        },
+        {
+          hasWildcard: true,
+          prefix: '#only-wildcard',
+          source: 'package.json#imports',
+          targets: ['src/_src@shared'],
+        },
+      ],
+      edges: [
+        createEdge({
+          aliasUsed: '#shared',
+          destinationPath: 'src/main.ts',
+          importIndex: 0,
+          sourcePath: 'src/high.ts',
+          specifier: '#shared',
+        }),
+        createEdge({
+          aliasUsed: '#shared',
+          destinationPath: 'src/main.ts',
+          importIndex: 1,
+          sourcePath: 'src/high.ts',
+          specifier: '#shared?raw',
+        }),
+        createEdge({
+          aliasUsed: '#shared',
+          destinationPath: 'src/main.ts',
+          importIndex: 2,
+          sourcePath: 'src/high.ts',
+          specifier: '#shared#hash',
+        }),
+        createEdge({
+          aliasUsed: '#shared',
+          destinationPath: 'src/main.ts',
+          importIndex: 3,
+          sourcePath: 'src/high.ts',
+          specifier: '#shared?raw#hash',
+        }),
+        createEdge({
+          aliasUsed: '#shared',
+          destinationPath: 'src/main.ts',
+          importIndex: 4,
+          sourcePath: 'src/high.ts',
+          specifier: '#shared#hash?raw',
+        }),
+        createEdge({
+          aliasUsed: '#shared',
+          destinationPath: 'src/_src@shared/a.ts',
+          importIndex: 5,
+          sourcePath: 'src/high.ts',
+          specifier: '#shared/a.js?raw',
+        }),
+        createEdge({
+          aliasUsed: '#only-wildcard',
+          destinationPath: 'src/_src@shared/a.ts',
+          importIndex: 6,
+          sourcePath: 'src/high.ts',
+          specifier: '#only-wildcard',
+        }),
+      ],
+      items,
+    });
+
+    const wildcardFirstOutcomes = verifyPathAliasAnchoring(wildcardFirstModel);
+    expect(wildcardFirstOutcomes).toMatchObject([
+      { importIndex: 0, specifier: '#shared' },
+      { importIndex: 1, specifier: '#shared?raw' },
+      { importIndex: 2, specifier: '#shared#hash' },
+      { importIndex: 3, specifier: '#shared?raw#hash' },
+      { importIndex: 4, specifier: '#shared#hash?raw' },
     ]);
   });
 });

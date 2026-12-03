@@ -6,37 +6,26 @@ export function isTreeCycleExercised(
   fileToTreeOrigin: ReadonlyMap<string, string>
 ): boolean {
   const originSet = new Set(originNames);
-
-  function recordSegmentTrees(
-    segment: readonly string[],
-    cycleTrees: Set<string>
-  ): void {
-    const first = segment[0];
-    const last = segment.at(-1);
-    if (first !== undefined) {
-      const src = fileToTreeOrigin.get(first);
-      if (src !== undefined && originSet.has(src)) {
-        cycleTrees.add(src);
-      }
-    }
-    if (last === undefined) {
-      return;
-    }
-    const destination = fileToTreeOrigin.get(last);
-    if (destination !== undefined && originSet.has(destination)) {
-      cycleTrees.add(destination);
-    }
-  }
+  const coveredOrigins = new Set<string>();
 
   for (const outcome of interTreeCycles) {
     const cycleTrees = new Set<string>();
     for (const segment of outcome.cycle) {
-      recordSegmentTrees(segment, cycleTrees);
+      for (const endpoint of [segment[0], segment.at(-1)]) {
+        if (endpoint !== undefined) {
+          const origin = fileToTreeOrigin.get(endpoint);
+          if (origin !== undefined && originSet.has(origin)) {
+            cycleTrees.add(origin);
+          }
+        }
+      }
     }
     if (cycleTrees.size >= 2) {
-      return true;
+      for (const tree of cycleTrees) {
+        coveredOrigins.add(tree);
+      }
     }
   }
 
-  return false;
+  return coveredOrigins.size === originSet.size;
 }
