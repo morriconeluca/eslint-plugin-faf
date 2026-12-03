@@ -1,5 +1,8 @@
+import nodePath from 'node:path';
+
 import type { TFAFExternalDependency } from '../../../../../../../../_src@shared/_types/faf-config.type.js';
 import type { TConfigOutcome } from '../../../../../../../../_src@shared/_utils/create-outcome/index.js';
+import type { TInventoryItem } from '../../../../../../_conformity@shared/_types/verification-model.type.js';
 import type {
   TReferenceContext,
   TScopeBinding,
@@ -34,6 +37,45 @@ export function rejectExternalDependencies(
       }
     }
     return false;
+  };
+
+  const isInsideAnyOriginRealPath = (realPath: string): boolean => {
+    for (const originPath of context.ownedOrigins.keys()) {
+      const originId = context.inventory.pathToId.get(originPath);
+      const originItem =
+        originId === undefined ? undefined : context.inventory.items[originId];
+      const originReal = originItem?.realPath ?? originPath;
+      if (originReal === '.') {
+        if (!nodePath.posix.isAbsolute(realPath)) {
+          return true;
+        }
+        continue;
+      }
+      const prefix = originReal === '/' ? '/' : `${originReal}/`;
+      if (realPath === originReal || realPath.startsWith(prefix)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const isTargetInsideTree = (path: string, item: TInventoryItem): boolean => {
+    if (
+      item.treeOrigin !== null ||
+      (item.kind === 'directory' &&
+        (hasContainedTreeOrigin(path) || hasContainedTreeOrigin(item.realPath)))
+    ) {
+      return true;
+    }
+    const realTargetId = context.inventory.realPathToId.get(item.realPath);
+    const realTarget =
+      realTargetId === undefined
+        ? undefined
+        : context.inventory.items[realTargetId];
+    return (
+      (realTarget !== undefined && realTarget.treeOrigin !== null) ||
+      isInsideAnyOriginRealPath(item.realPath)
+    );
   };
 
   const rejectExternalTarget = (
@@ -78,10 +120,18 @@ export function rejectExternalDependencies(
         }),
       ];
     }
-    if (
-      item.treeOrigin !== null ||
-      (item.kind === 'directory' && hasContainedTreeOrigin(path))
-    ) {
+    if (item.realPath.split('/').includes('node_modules')) {
+      return [
+        createOutcome.configuration(
+          'configuration/external-dependency-to-library',
+          {
+            element: path,
+            propertyPath,
+          }
+        ),
+      ];
+    }
+    if (isTargetInsideTree(path, item)) {
       return [
         createOutcome.configuration(
           'configuration/external-dependency-to-inside-tree',

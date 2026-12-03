@@ -23,7 +23,8 @@ export function classifyTaxonomy(
       input.inventory,
       itemsByParentId,
       tree,
-      treeIndex
+      treeIndex,
+      input.declarations.baseDirectory
     );
     classifications.push(...result.classifications);
     outcomes.push(...result.outcomes);

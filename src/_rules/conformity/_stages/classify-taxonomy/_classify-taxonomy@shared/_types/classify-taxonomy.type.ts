@@ -280,6 +280,11 @@ export type TTreeBuild = {
  */
 export type TTreeClassificationContext = {
   /**
+   * Absolute or normalized base directory hosting faf.config.ts.
+   */
+  readonly baseDirectory: string;
+
+  /**
    * Effective catalog of the tree being classified.
    */
   readonly catalog: TEffectiveCatalog;

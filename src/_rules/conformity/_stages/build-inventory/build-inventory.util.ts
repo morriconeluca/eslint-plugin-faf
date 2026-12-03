@@ -163,14 +163,17 @@ export function resolveTreeOrigin(
 
   for (const origin of normalizedOrigins) {
     if (origin === '.') {
-      matchedOrigin = origin;
+      matchedOrigin ??= origin;
       continue;
     }
 
-    if (
-      (entryPath === origin || entryPath.startsWith(`${origin}/`)) &&
-      (matchedOrigin === null || origin.length > matchedOrigin.length)
-    ) {
+    const isMatchingPrefix =
+      entryPath === origin || entryPath.startsWith(`${origin}/`);
+    const isMoreSpecific =
+      matchedOrigin === null ||
+      matchedOrigin === '.' ||
+      origin.length > matchedOrigin.length;
+    if (isMatchingPrefix && isMoreSpecific) {
       matchedOrigin = origin;
     }
   }

@@ -41,10 +41,7 @@ describe('includeExternalTargets', () => {
       expect(inventory.pathToId.get('package.json')).toBe(0);
       expect(inventory.items[0]?.kind).toBe('file');
       expect(inventory.items[0]?.treeOrigin).toBeNull();
-      expect(inventory.items[0]?.realPath.endsWith('package.json')).toBe(true);
-      expect(nodePath.isAbsolute(inventory.items[0]?.realPath ?? '')).toBe(
-        true
-      );
+      expect(inventory.items[0]?.realPath).toBe('package.json');
       const again = includeExternalTargets(inventory, config, fixture.path);
       expect(again.items).toHaveLength(1);
       const missing = includeExternalTargets(
@@ -203,10 +200,8 @@ describe('includeExternalTargets', () => {
       expect(toolItem?.preorderStart).toBe(toolId);
       expect(toolItem?.preorderEnd).toBe(toolId);
       expect(toolItem?.path).toBe('scripts/tool.ts');
-      expect(toolItem?.realPath).toBe(
-        nodeFs.realpathSync(nodePath.join(fixture.path, 'scripts/tool.ts'))
-      );
-      expect(inventory.realPathToId.get(toolItem?.realPath ?? '')).toBe(toolId);
+      expect(toolItem?.realPath).toBe('scripts/tool.ts');
+      expect(inventory.realPathToId.get('scripts/tool.ts')).toBe(toolId);
     } finally {
       await fixture.rm();
     }
@@ -744,6 +739,65 @@ describe('includeExternalTargets', () => {
       expect(inventory.pathToId.has('src/app.ts')).toBe(false);
     } finally {
       await outerFixture.rm();
+    }
+  });
+
+  it('normalizes internal symlink realPath, preserves non-symlink realPathToId, and handles symlink loops safely', async () => {
+    const fixture = await createFixture({
+      'legacy/real.ts': 'export const real = 1;\n',
+    });
+
+    try {
+      nodeFs.symlinkSync(
+        nodePath.join(fixture.path, 'legacy/real.ts'),
+        nodePath.join(fixture.path, 'legacy/alias.ts'),
+        'file'
+      );
+      nodeFs.symlinkSync(
+        nodePath.join(fixture.path, 'legacy/loop-b.ts'),
+        nodePath.join(fixture.path, 'legacy/loop-a.ts'),
+        'file'
+      );
+      nodeFs.symlinkSync(
+        nodePath.join(fixture.path, 'legacy/loop-a.ts'),
+        nodePath.join(fixture.path, 'legacy/loop-b.ts'),
+        'file'
+      );
+
+      const config: TFAFConfig = {
+        faf: {
+          locals: [
+            {
+              externalDependencies: [
+                {
+                  from: ['src/main.ts'],
+                  to: ['legacy/alias.ts', 'legacy/real.ts', 'legacy/loop-a.ts'],
+                },
+              ],
+              rootLayers: ['src'],
+            },
+          ],
+        },
+      };
+      const inventory = includeExternalTargets(
+        emptyInventory,
+        config,
+        fixture.path,
+        ['src']
+      );
+
+      const aliasId = inventory.pathToId.get('legacy/alias.ts');
+      const realId = inventory.pathToId.get('legacy/real.ts');
+      expect(aliasId).toBeDefined();
+      expect(realId).toBeDefined();
+      expect(inventory.items[aliasId ?? -1]?.isSymlink).toBe(true);
+      expect(inventory.items[aliasId ?? -1]?.realPath).toBe('legacy/real.ts');
+      expect(inventory.items[realId ?? -1]?.isSymlink).toBe(false);
+      expect(inventory.items[realId ?? -1]?.realPath).toBe('legacy/real.ts');
+      expect(inventory.realPathToId.get('legacy/real.ts')).toBe(realId);
+      expect(inventory.pathToId.has('legacy/loop-a.ts')).toBe(false);
+    } finally {
+      await fixture.rm();
     }
   });
 

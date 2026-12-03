@@ -90,6 +90,7 @@ describe('selectDesignatedRootNodes', () => {
           'missing.ts',
           'lib/open.ts',
           'app/main.ts',
+          'app/main.ts',
         ],
         'app',
         taxonomy,

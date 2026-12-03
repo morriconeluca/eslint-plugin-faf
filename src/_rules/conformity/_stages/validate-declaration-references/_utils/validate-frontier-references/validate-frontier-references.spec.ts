@@ -174,4 +174,112 @@ describe('validateFrontierReferences', () => {
       'faf.locals[0].publicRootNodes[1]|configuration/reference-outside-trees',
     ]);
   });
+
+  it('validates overridden common.externalDependencies.from against access nodes, foreign nodes, and foreign domains', () => {
+    const items: readonly TInventoryItem[] = [
+      { ...itemOf(0, 'src', 'directory', 'src'), parentId: null },
+      { ...itemOf(1, 'src/_utils', 'directory', 'src'), parentId: 0 },
+      { ...itemOf(2, 'src/_utils/widget', 'directory', 'src'), parentId: 1 },
+      {
+        ...itemOf(3, 'src/_utils/widget/index.ts', 'file', 'src'),
+        parentId: 2,
+      },
+      {
+        ...itemOf(4, 'src/_utils/widget/widget.util.ts', 'file', 'src'),
+        parentId: 2,
+      },
+      { ...itemOf(5, 'src/_tooling', 'directory', 'src'), parentId: 0 },
+      { ...itemOf(6, 'src/README.md', 'file', 'src'), parentId: 0 },
+      { ...itemOf(7, 'legacy/ext.ts', 'file', null), parentId: null },
+    ];
+    const overriddenContext: TReferenceContext = {
+      aliasPrefixes: [],
+      baseDirectory: '/project',
+      enumeratedRootNodes: new Map(),
+      inventory: {
+        items,
+        pathToId: new Map(items.map((item) => [item.path, item.id])),
+        realPathToId: new Map(),
+      },
+      ownedOrigins: new Map([
+        ['src', { localIndex: 0, originKind: 'root-layer' }],
+      ]),
+      treesByOrigin: new Map([
+        [
+          'src',
+          {
+            catalog: {
+              categoryToRole: new Map([
+                [
+                  '_utils',
+                  {
+                    allowMultipleSymbols: false,
+                    category: '_utils',
+                    form: 'fragments',
+                    implicitExtensions: [],
+                    name: 'util',
+                    rank: 0,
+                  },
+                ],
+              ]),
+              extensionToRole: new Map(),
+              roles: [],
+              subGraphRoles: [],
+              topRank: 1,
+            },
+            externalDependencyPairs: [],
+            foreignDomains: ['src/_tooling'],
+            foreignNodes: { families: [], individualPaths: ['src/README.md'] },
+            horizontalHierarchies: [],
+            horizontalHierarchyModels: [],
+            mimeticPathStructures: [],
+            originKind: 'root-layer',
+            originPath: 'src',
+            publicRootNodes: [],
+            rootFragments: [],
+            treeDependencyPairs: [],
+          },
+        ],
+      ]),
+    };
+
+    const config: TFAFConfig = {
+      faf: {
+        common: {
+          externalDependencies: [
+            {
+              from: [
+                'src/_utils/widget/index.ts',
+                'src/_tooling',
+                'src/README.md',
+              ],
+              to: ['legacy/ext.ts'],
+            },
+          ],
+        },
+        locals: [
+          {
+            externalDependencies: [
+              {
+                from: ['src/_utils/widget/widget.util.ts'],
+                to: ['legacy/ext.ts'],
+              },
+            ],
+            rootLayers: ['src'],
+          },
+        ],
+      },
+    };
+
+    expect(
+      validateFrontierReferences(config, overriddenContext).map(
+        (outcome) =>
+          `${outcome.propertyPath}|${outcome.constraint}|${outcome.element}`
+      )
+    ).toEqual([
+      'faf.common.externalDependencies[0].from[0]|configuration/invalid-external-dependency-source|src/_utils/widget/index.ts',
+      'faf.common.externalDependencies[0].from[1]|configuration/invalid-external-dependency-source|src/_tooling',
+      'faf.common.externalDependencies[0].from[2]|configuration/invalid-external-dependency-source|src/README.md',
+    ]);
+  });
 });

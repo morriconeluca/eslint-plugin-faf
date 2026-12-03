@@ -95,5 +95,8 @@ export function createReferenceContext(
     enumeratedRootNodes: collectEnumeratedRootNodes(),
     inventory,
     ownedOrigins: collectOwnedOrigins(),
+    treesByOrigin: new Map(
+      declarations.trees.map((tree) => [tree.originPath, tree])
+    ),
   };
 }

@@ -11,11 +11,11 @@ import { assembleInventory } from './build-inventory.util.js';
 export function buildInventory(
   input: TBuildInventoryInput
 ): TResult<TBuildInventoryValue> {
-  const entries = listEntries(input.baseDirectory, input.origins);
-  if (!entries.ok) {
-    return { ok: false, outcomes: entries.outcomes };
+  const listed = listEntries(input.baseDirectory, input.origins);
+  if (!listed.ok) {
+    return { ok: false, outcomes: listed.outcomes };
   }
-  const built = assembleInventory(entries.value, input.origins);
+  const built = assembleInventory(listed.value.entries, input.origins);
   const inventory = includeExternalTargets(
     built.inventory,
     input.config,
@@ -27,7 +27,7 @@ export function buildInventory(
     ok: true,
     value: {
       inventory,
-      inventoryOutcomes: built.outcomes,
+      inventoryOutcomes: [...listed.value.outcomes, ...built.outcomes],
     },
   };
 }

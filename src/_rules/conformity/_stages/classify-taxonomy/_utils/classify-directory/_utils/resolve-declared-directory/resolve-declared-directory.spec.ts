@@ -10,6 +10,7 @@ import { resolveDeclaredDirectory } from './resolve-declared-directory.util.js';
 const contextOf = (
   overrides: Partial<TTreeClassificationContext> = {}
 ): TTreeClassificationContext => ({
+  baseDirectory: '/repo',
   catalog: {
     categoryToRole: new Map(),
     extensionToRole: new Map(),
@@ -81,10 +82,63 @@ describe('resolveDeclaredDirectory', () => {
       parentOf('fragment', 'src/button', null),
       contextOf()
     );
+    const dotBranch = resolveDeclaredDirectory(
+      '_my-app@shared',
+      parentOf('root-layer', '.', null),
+      contextOf({ baseDirectory: '/workspace/my-app', originPath: '.' })
+    );
+    const dotMismatch = resolveDeclaredDirectory(
+      '_.@shared',
+      parentOf('root-layer', '.', null),
+      contextOf({ baseDirectory: '/workspace/my-app', originPath: '.' })
+    );
+    const emptyScope = resolveDeclaredDirectory(
+      '_@shared',
+      parentOf('root-layer', '.', null),
+      contextOf({ baseDirectory: '/', originPath: '.' })
+    );
+    const rootFragmentCategoryCollision = resolveDeclaredDirectory(
+      'src/_utils',
+      parentOf('root-fragment', 'src', null),
+      contextOf({
+        catalog: {
+          categoryToRole: new Map([
+            [
+              '_utils',
+              {
+                allowMultipleSymbols: false,
+                category: '_utils',
+                form: 'fragments',
+                implicitExtensions: [],
+                name: 'util',
+                rank: 1,
+              },
+            ],
+          ]),
+          extensionToRole: new Map(),
+          roles: [],
+          subGraphRoles: [],
+          topRank: 2,
+        },
+        rootFragmentPaths: new Set(['src/_utils']),
+      })
+    );
+    const rootFragmentBranchCollision = resolveDeclaredDirectory(
+      'src/_src@shared',
+      parentOf('root-fragment', 'src', null),
+      contextOf({
+        rootFragmentPaths: new Set(['src/_src@shared']),
+      })
+    );
     expect(branch?.domainKind).toBe('fractal-branch');
     expect(branch?.parentFragmentPath).toBe('src/button');
     expect(mismatch?.domainKind).toBeNull();
     expect(mismatch?.parentFragmentPath).toBe('src/button');
+    expect(dotBranch?.domainKind).toBe('fractal-branch');
+    expect(dotMismatch?.domainKind).toBeNull();
+    expect(emptyScope?.domainKind).toBeNull();
+    expect(rootFragmentCategoryCollision?.domainKind).toBeNull();
+    expect(rootFragmentBranchCollision?.domainKind).toBeNull();
   });
 
   it('returns null when no declaration applies', () => {

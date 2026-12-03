@@ -18,7 +18,8 @@ export function buildTreeContext(
   selection: {
     readonly foreignDomainPaths: ReadonlySet<string>;
     readonly foreignNodePaths: ReadonlySet<string>;
-  }
+  },
+  baseDirectory = ''
 ): TTreeBuild {
   const isPathInside = (
     path: string,
@@ -34,7 +35,10 @@ export function buildTreeContext(
 
   const outcomes: TConfigOutcome[] = [];
   const foreignDomainPaths = new Set(selection.foreignDomainPaths);
-  if (foreignDomainPaths.has(tree.originPath)) {
+  if (
+    tree.foreignDomains.includes(tree.originPath) ||
+    foreignDomainPaths.has(tree.originPath)
+  ) {
     foreignDomainPaths.delete(tree.originPath);
     outcomes.push(
       createOutcome.configuration('configuration/incompatible-foreign-origin', {
@@ -79,7 +83,7 @@ export function buildTreeContext(
   indexRootFragments(tree.rootFragments, `trees[${treeIndex}].rootFragments`);
 
   for (const [rootFragmentPath, propertyPath] of rootFragmentPropertyPaths) {
-    if (isPathInside(rootFragmentPath, selection.foreignDomainPaths)) {
+    if (isPathInside(rootFragmentPath, foreignDomainPaths)) {
       outcomes.push(
         createOutcome.configuration(
           'configuration/incompatible-root-in-foreign-domain',
@@ -120,6 +124,7 @@ export function buildTreeContext(
 
   return {
     context: {
+      baseDirectory,
       catalog: tree.catalog,
       foreignDomainPaths,
       foreignNodePaths: selection.foreignNodePaths,

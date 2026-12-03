@@ -88,5 +88,29 @@ describe('validateRootFragmentTree', () => {
       'faf.locals[0].rootFragments[0].subRootFragments[0].path',
       'faf.locals[0].rootFragments[0].subRootFragments[0].rootNodes[0][0]',
     ]);
+
+    const duplicateTree: TFAFRootFragment = {
+      path: 'src',
+      rootNodes: [['main.ts']],
+      subRootFragments: [
+        { path: 'src/app', rootNodes: [['app.ts']] },
+        { path: 'src/app', rootNodes: [] },
+      ],
+    };
+    const duplicateOutcomes = validateRootFragmentTree(
+      duplicateTree,
+      null,
+      'src',
+      0,
+      'faf.locals[0].rootFragments[0]',
+      context
+    );
+    expect(
+      duplicateOutcomes.map(
+        (outcome) => `${outcome.propertyPath}|${outcome.constraint}`
+      )
+    ).toEqual([
+      'faf.locals[0].rootFragments[0].subRootFragments[1].path|configuration/duplicate-element',
+    ]);
   });
 });

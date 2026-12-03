@@ -18,6 +18,17 @@ export function deriveDomainHierarchies(
     domainKind: null | TLogicalDomainKind | undefined
   ): boolean => domainKind === 'category' || domainKind === SUB_CATEGORY_DOMAIN;
 
+  const isMimeticCategory = (parent: TItemClassification): boolean =>
+    parent.domainKind === 'category' &&
+    (context.tree.mimeticPathStructures.some((structure) =>
+      structure.paths.includes(parent.path)
+    ) ||
+      context.children.some(
+        (child) =>
+          context.taxonomy.byItemId.get(child.id)?.domainKind ===
+          'path-sub-category'
+      ));
+
   const isOrderableSiblingSet = (
     parent: TItemClassification | undefined,
     children: readonly (TItemClassification | undefined)[]
@@ -28,7 +39,7 @@ export function deriveDomainHierarchies(
     ) {
       return children.length > 0
         ? children.every((child) => child?.domainKind === SUB_CATEGORY_DOMAIN)
-        : !parent.relationalQualifications.isParentCategory;
+        : !isMimeticCategory(parent);
     }
     const isStratified =
       parent?.domainKind === 'layer' ||

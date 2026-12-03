@@ -20,11 +20,18 @@ export function scanTreeOrigin(
   const withoutPrefix = posixOrigin.startsWith('./')
     ? posixOrigin.slice(2)
     : posixOrigin;
-  const normalizedOrigin = withoutPrefix.endsWith('/')
-    ? withoutPrefix.slice(0, -1)
-    : withoutPrefix;
+  const normalizedOrigin =
+    withoutPrefix.endsWith('/') && withoutPrefix.length > 1
+      ? withoutPrefix.slice(0, -1)
+      : withoutPrefix;
 
   const originAbs = path.resolve(resolvedBase, normalizedOrigin);
+  let canonicalBase = resolvedBase;
+  try {
+    canonicalBase = fs.realpathSync(resolvedBase);
+  } catch {
+    canonicalBase = resolvedBase;
+  }
   const entries: TRawInventoryEntry[] = [];
   const outcomes: TOutcome[] = [];
 
@@ -90,7 +97,8 @@ export function scanTreeOrigin(
       const result = processDirent(
         dirent,
         currentDirectoryAbsolute,
-        resolvedBase
+        resolvedBase,
+        canonicalBase
       );
       if (result.entry !== undefined) {
         stepEntries.push(result.entry);

@@ -389,5 +389,24 @@ describe('deriveDomainHierarchies', () => {
     expect(
       deriveDomainHierarchies(subCategoryEmptyContext)[0]?.isOrderable
     ).toBe(true);
+
+    const { context: ordinaryParentEmptyContext } = hierarchyFixture(
+      [
+        {
+          domainKind: 'category',
+          path: 'src/_utils',
+          relationalQualifications: { isParentCategory: true },
+        },
+        { domainKind: 'sub-category', path: 'src/_utils/_base' },
+      ],
+      {
+        horizontalHierarchies: [
+          { hierarchy: [['_missing'], ['_other']], path: 'src/_utils' },
+        ],
+      }
+    );
+    expect(
+      deriveDomainHierarchies(ordinaryParentEmptyContext)[0]?.isOrderable
+    ).toBe(true);
   });
 });

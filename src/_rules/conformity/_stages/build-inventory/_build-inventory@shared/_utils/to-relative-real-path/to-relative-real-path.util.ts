@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { toPosixPath } from '../../../../../../../../../../../_src@shared/_utils/to-posix-path/index.js';
+import { toPosixPath } from '../../../../../../../_src@shared/_utils/to-posix-path/index.js';
 
 export function toRelativeRealPath(
   rawRealPathAbsolute: string,
