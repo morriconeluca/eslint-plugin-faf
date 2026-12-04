@@ -582,4 +582,473 @@ describe('conformity', () => {
       await fixture.rm();
     }
   });
+
+  it('invalidates session when a new external file is created on disk or missing blocked targets are created', async () => {
+    const fixture = await createFixture({
+      'faf.config.ts': `export default {
+        faf: {
+          common: {
+            aliases: { '#shared': 'src/_src@shared' },
+            foreignDomains: ['src/docs'],
+            foreignNodes: ['src/README.md', { paths: ['src/notes'], patterns: ['*.txt'] }],
+          },
+          locals: [
+            {
+              externalDependencies: [{ from: ['src/_utils/widget/widget.util.ts'], to: ['external/helper.ts'] }],
+              horizontalHierarchies: [{ hierarchy: [['_routes'], ['_utils']], path: 'src' }],
+              mimeticPathStructures: [{ paths: ['src/_routes'] }],
+              roles: [{ name: 'util', category: '_utils' }, { name: 'route', category: '_routes' }],
+              rootLayers: ['src'],
+            },
+          ],
+        },
+      };`,
+      'package.json': packageJson,
+    });
+
+    try {
+      const configPath = nodePath.join(fixture.path, 'faf.config.ts');
+      const blockedInventory = verifyProject({
+        configPath,
+        packageVersion: '0.5.0',
+        workingDirectory: fixture.path,
+      });
+      expect(blockedInventory.collectedModules).toBe(false);
+      expect(blockedInventory.treeOrigins).toEqual([
+        nodePath.join(fixture.path, 'src'),
+      ]);
+      expect(blockedInventory.externalFiles).toEqual([
+        nodePath.join(fixture.path, 'external/helper.ts'),
+        nodePath.join(fixture.path, 'package.json'),
+        nodePath.join(fixture.path, 'tsconfig.json'),
+      ]);
+
+      const blockedConfigMessages = runLint(
+        fixture.path,
+        configPath,
+        nodeFs.readFileSync(configPath, 'utf8')
+      );
+      expect(
+        blockedConfigMessages.some((message) =>
+          message.message.includes('configuration/missing-origin')
+        )
+      ).toBe(true);
+
+      nodeFs.mkdirSync(nodePath.join(fixture.path, 'src/_src@shared'), {
+        recursive: true,
+      });
+      nodeFs.mkdirSync(nodePath.join(fixture.path, 'src/docs'), {
+        recursive: true,
+      });
+      nodeFs.mkdirSync(nodePath.join(fixture.path, 'src/notes'), {
+        recursive: true,
+      });
+      nodeFs.writeFileSync(nodePath.join(fixture.path, 'src/README.md'), '');
+      nodeFs.mkdirSync(nodePath.join(fixture.path, 'src/_utils/widget'), {
+        recursive: true,
+      });
+      nodeFs.mkdirSync(nodePath.join(fixture.path, 'src/_routes'), {
+        recursive: true,
+      });
+      nodeFs.mkdirSync(nodePath.join(fixture.path, 'external'), {
+        recursive: true,
+      });
+      nodeFs.writeFileSync(
+        nodePath.join(fixture.path, 'external/helper.ts'),
+        'export const helper = 1;\n'
+      );
+      nodeFs.writeFileSync(
+        nodePath.join(fixture.path, 'src/_utils/widget/index.ts'),
+        "export { widget } from './widget.util.js';\n"
+      );
+      nodeFs.writeFileSync(
+        nodePath.join(fixture.path, 'src/_utils/widget/widget.util.ts'),
+        'export const widget = 1;\n'
+      );
+
+      const initialMessages = runLint(
+        fixture.path,
+        nodePath.join(fixture.path, 'src/_utils/widget/index.ts'),
+        "export { widget } from './widget.util.js';\n"
+      );
+      expect(initialMessages).toEqual([]);
+
+      const newExternalFile = nodePath.join(
+        fixture.path,
+        'scripts/violator.ts'
+      );
+      const violatorCode =
+        "import '../src/_utils/widget/widget.util.js';\nexport const violator = 1;\n";
+      nodeFs.mkdirSync(nodePath.dirname(newExternalFile), { recursive: true });
+      nodeFs.writeFileSync(newExternalFile, violatorCode);
+      const violatorMessages = runLint(
+        fixture.path,
+        newExternalFile,
+        violatorCode
+      );
+      expect(violatorMessages).toHaveLength(1);
+      expect(violatorMessages[0]?.message).toContain('dependency/tree-opacity');
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('hits session cache for dot origin without package.json and excludes custom config overlays', async () => {
+    const fixture = await createFixture({
+      'nested/_utils/widget/index.ts':
+        "export { widget } from './widget.util.js';\n",
+      'nested/_utils/widget/widget.util.ts': 'export const widget = 1;\n',
+      'nested/custom-faf.ts': `export default {
+        faf: {
+          locals: [
+            {
+              foreignDomains: ['node_modules'],
+              foreignNodes: ['custom-faf.ts'],
+              roles: [{ name: 'util', category: '_utils' }],
+              rootLayers: ['.'],
+            },
+          ],
+        },
+      };`,
+      'nested/node_modules/.keep': '',
+      'package.json': packageJson,
+    });
+
+    try {
+      const baseDirectory = nodePath.join(fixture.path, 'nested');
+      const indexFile = nodePath.join(baseDirectory, '_utils/widget/index.ts');
+      const utilFile = nodePath.join(
+        baseDirectory,
+        '_utils/widget/widget.util.ts'
+      );
+      const customConfigPath = nodePath.join(baseDirectory, 'custom-faf.ts');
+
+      const writes = countCacheWrites(baseDirectory, () => {
+        expect(
+          runLint(
+            fixture.path,
+            indexFile,
+            nodeFs.readFileSync(indexFile, 'utf8'),
+            'nested/custom-faf.ts'
+          )
+        ).toEqual([]);
+        expect(
+          runLint(
+            fixture.path,
+            utilFile,
+            nodeFs.readFileSync(utilFile, 'utf8'),
+            'nested/custom-faf.ts'
+          )
+        ).toEqual([]);
+      });
+      expect(writes).toBe(1);
+
+      const overlayResult = verifyProject({
+        configPath: customConfigPath,
+        fileOverlays: new Map([
+          [customConfigPath, 'export default ;;;'],
+          [
+            indexFile,
+            "import './missing.js';\nexport { widget } from './widget.util.js';\n",
+          ],
+        ]),
+        packageVersion: '0.5.0',
+        workingDirectory: fixture.path,
+      });
+      expect(
+        overlayResult.outcomes.some(
+          (item) => item.anchorPath === customConfigPath
+        )
+      ).toBe(false);
+      expect(
+        overlayResult.outcomes.some(
+          (item) =>
+            item.outcome.constraint === 'unverified/unresolved-import' &&
+            item.anchorPath === indexFile
+        )
+      ).toBe(true);
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('aligns canonical and lexical paths across rule diagnostics and overlays', async () => {
+    const fixture = await createFixture({
+      'real/faf.config.ts': verifyConfigSource(''),
+      'real/package.json': packageJson,
+      'real/src/_utils/widget/index.ts':
+        "export { widget } from './widget.util.js';\n",
+      'real/src/_utils/widget/widget.util.ts': 'export const widget = 1;\n',
+    });
+
+    try {
+      const realDirectory = nodeFs.realpathSync(
+        nodePath.join(fixture.path, 'real')
+      );
+      const linkDirectory = nodePath.join(fixture.path, 'link');
+      nodeFs.symlinkSync(realDirectory, linkDirectory);
+
+      const canonicalConfig = nodePath.join(realDirectory, 'faf.config.ts');
+      const lexicalIndex = nodePath.join(
+        linkDirectory,
+        'src/_utils/widget/index.ts'
+      );
+
+      const overlayMessages = runLint(
+        linkDirectory,
+        lexicalIndex,
+        "import './missing.js';\nexport { widget } from './widget.util.js';\n",
+        canonicalConfig
+      );
+      expect(overlayMessages).toHaveLength(1);
+      expect(overlayMessages[0]?.message).toContain(
+        'unverified/unresolved-import'
+      );
+
+      const cachedMessages = runLint(
+        realDirectory,
+        nodePath.join(realDirectory, 'src/_utils/widget/index.ts'),
+        "import './missing.js';\nexport { widget } from './widget.util.js';\n",
+        nodePath.join(linkDirectory, 'faf.config.ts')
+      );
+      expect(cachedMessages).toHaveLength(1);
+      expect(cachedMessages[0]?.message).toContain(
+        'unverified/unresolved-import'
+      );
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('excludes custom settings.faf.configFile importing non-public internal nodes from external modules', async () => {
+    const fixture = await createFixture({
+      'custom-faf.ts': `import type { TWidget } from './src/_utils/widget/widget.util.js';
+export type TCheck = TWidget;
+export default {
+  faf: {
+    locals: [
+      {
+        roles: [{ name: 'util', category: '_utils' }],
+        rootLayers: ['src'],
+      },
+    ],
+  },
+};`,
+      'package.json': packageJson,
+      'src/_utils/widget/index.ts':
+        "export { widget } from './widget.util.js';\nexport type { TWidget } from './widget.util.js';\n",
+      'src/_utils/widget/widget.util.ts':
+        "export type TWidget = string;\nexport const widget = (): TWidget => 'ok';\n",
+      'z-script.ts': "import './src/_utils/widget/widget.util.js';\n",
+    });
+
+    try {
+      const customConfigPath = nodePath.join(fixture.path, 'custom-faf.ts');
+      const customMessages = runLint(
+        fixture.path,
+        customConfigPath,
+        nodeFs.readFileSync(customConfigPath, 'utf8'),
+        'custom-faf.ts'
+      );
+      expect(customMessages).toEqual([]);
+
+      const scriptPath = nodePath.join(fixture.path, 'z-script.ts');
+      const scriptMessages = runLint(
+        fixture.path,
+        scriptPath,
+        nodeFs.readFileSync(scriptPath, 'utf8'),
+        'custom-faf.ts'
+      );
+      expect(scriptMessages).toHaveLength(1);
+      expect(scriptMessages[0]?.message).toContain('dependency/tree-opacity');
+
+      const dotOriginFixture = await createFixture({
+        '_utils/widget/index.ts':
+          "export { widget } from './widget.util.js';\n",
+        '_utils/widget/widget.util.ts': 'export const widget = 1;\n',
+        'custom-faf.ts': `export default {
+          faf: {
+            locals: [
+              {
+                roles: [{ name: 'util', category: '_utils' }],
+                rootLayers: ['.'],
+              },
+            ],
+          },
+        };`,
+        'package.json': packageJson,
+      });
+      try {
+        const dotConfigPath = nodePath.join(
+          dotOriginFixture.path,
+          'custom-faf.ts'
+        );
+        const dotResult = verifyProject({
+          configPath: dotConfigPath,
+          fileOverlays: new Map([[dotConfigPath, 'export default ;;;']]),
+          packageVersion: '0.5.0',
+          workingDirectory: dotOriginFixture.path,
+        });
+        expect(
+          dotResult.outcomes.map((item) => [
+            item.outcome.constraint,
+            item.outcome.element,
+          ])
+        ).toEqual([
+          ['classification/containment-matrix', 'custom-faf.ts'],
+          ['classification/containment-matrix', 'package.json'],
+        ]);
+      } finally {
+        await dotOriginFixture.rm();
+      }
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('ignores export assignment syntax in foreign nodes and external files while preserving import verification and logical node checks', async () => {
+    const cleanFixture = await createFixture({
+      'build/helper.cjs': 'module.exports = { ok: true };\n',
+      'external-export.ts': 'const config = { ok: true };\nexport = config;\n',
+      'faf.config.ts': `export default {
+        faf: {
+          locals: [
+            {
+              foreignDomains: ['src/_tooling'],
+              foreignNodes: ['src/standalone.cjs'],
+              roles: [{ category: '_utils', name: 'util' }],
+              rootFragments: [
+                {
+                  path: 'src',
+                  rootNodes: [['main.ts']],
+                },
+              ],
+            },
+          ],
+        },
+      };`,
+      'package.json': packageJson,
+      'postcss.config.cjs':
+        "const helper = require('./build/helper.cjs');\nmodule.exports = { helper, plugins: {} };\n",
+      'src/_tooling/postcss.config.cjs': 'module.exports = { plugins: {} };\n',
+      'src/_tooling/ts-export.ts':
+        'const config = { ok: true };\nexport = config;\n',
+      'src/_utils/secret/index.ts':
+        "export { secret } from './secret.util.js';\n",
+      'src/_utils/secret/secret.util.ts': 'export const secret = 1;\n',
+      'src/main.ts': 'export const main = 1;\n',
+      'src/standalone.cjs': 'exports.value = 1;\n',
+    });
+
+    try {
+      const result = verifyProject({
+        configPath: nodePath.join(cleanFixture.path, 'faf.config.ts'),
+        packageVersion: '0.5.0',
+        workingDirectory: cleanFixture.path,
+      });
+      expect(result.outcomes).toEqual([]);
+    } finally {
+      await cleanFixture.rm();
+    }
+
+    const violationFixture = await createFixture({
+      'external-dynamic.cjs':
+        "const dynamicName = 'x';\nmodule.exports = require(dynamicName);\n",
+      'faf.config.ts': `export default {
+        faf: {
+          locals: [
+            {
+              foreignDomains: ['src/_tooling'],
+              roles: [{ category: '_utils', name: 'util' }],
+              rootFragments: [
+                {
+                  path: 'src',
+                  rootNodes: [['logical.cjs', 'logical-ts.ts']],
+                },
+              ],
+            },
+          ],
+        },
+      };`,
+      'package.json': packageJson,
+      'src/_tooling/dynamic-import.ts':
+        "const target = './x.js';\nconst mod = import(target);\nexport = mod;\n",
+      'src/_tooling/dynamic-require.cjs':
+        "const dynamicName = 'x';\nmodule.exports = require(dynamicName);\n",
+      'src/_tooling/illegal-import.cjs':
+        "module.exports = require('../_utils/secret/index.js');\n",
+      'src/_tooling/unresolved.cjs':
+        "const missing = require('./missing.cjs');\nmodule.exports = missing;\n",
+      'src/_utils/secret/index.ts':
+        "export { secret } from './secret.util.js';\n",
+      'src/_utils/secret/secret.util.ts': 'export const secret = 1;\n',
+      'src/logical-ts.ts': 'const legacy = 1;\nexport = legacy;\n',
+      'src/logical.cjs': 'module.exports = { value: 1 };\n',
+    });
+
+    try {
+      const result = verifyProject({
+        configPath: nodePath.join(violationFixture.path, 'faf.config.ts'),
+        packageVersion: '0.5.0',
+        workingDirectory: violationFixture.path,
+      });
+      const summary = result.outcomes.map((item) => ({
+        constraint: item.outcome.constraint,
+        element: item.outcome.element,
+        message: item.outcome.message,
+      }));
+      expect(summary).toEqual([
+        {
+          constraint: 'unverified/unsupported-syntax',
+          element: 'external-dynamic.cjs',
+          message:
+            "'external-dynamic.cjs' contains unsupported syntax: Unsupported non-literal require call",
+        },
+        {
+          constraint: 'unverified/non-literal-dynamic-import',
+          element: 'src/_tooling/dynamic-import.ts',
+          message:
+            "'src/_tooling/dynamic-import.ts' contains a non-literal dynamic import that cannot be resolved statically",
+        },
+        {
+          constraint: 'unverified/unsupported-syntax',
+          element: 'src/_tooling/dynamic-require.cjs',
+          message:
+            "'src/_tooling/dynamic-require.cjs' contains unsupported syntax: Unsupported non-literal require call",
+        },
+        {
+          constraint: 'dependency/foreign-node-isolation',
+          element: 'src/_tooling/illegal-import.cjs',
+          message:
+            "'src/_tooling/illegal-import.cjs' imports 'src/_utils/secret/index.ts' through '../_utils/secret/index.js': a Foreign Node has no import relation with codebase files",
+        },
+        {
+          constraint: 'dependency/private-category-visibility',
+          element: 'src/_tooling/illegal-import.cjs',
+          message:
+            "'src/_tooling/illegal-import.cjs' imports 'src/_utils/secret/index.ts' through '../_utils/secret/index.js': a Private Category is importable from outside only by the enabled direct Logical Nodes of its parent",
+        },
+        {
+          constraint: 'unverified/unresolved-import',
+          element: 'src/_tooling/unresolved.cjs',
+          message:
+            "'src/_tooling/unresolved.cjs' contains an import that could not be resolved: Cannot find module './missing.cjs'",
+        },
+        {
+          constraint: 'unverified/unsupported-syntax',
+          element: 'src/logical-ts.ts',
+          message:
+            "'src/logical-ts.ts' contains unsupported syntax: TypeScript export assignment (export =) is unsupported",
+        },
+        {
+          constraint: 'unverified/unsupported-syntax',
+          element: 'src/logical.cjs',
+          message:
+            "'src/logical.cjs' contains unsupported syntax: CommonJS export assignment (module.exports / exports) is unsupported",
+        },
+      ]);
+    } finally {
+      await violationFixture.rm();
+    }
+  });
 });

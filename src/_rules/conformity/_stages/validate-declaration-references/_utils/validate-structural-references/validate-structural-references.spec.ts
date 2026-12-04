@@ -86,5 +86,136 @@ describe('validateStructuralReferences', () => {
       'faf.locals[0].horizontalHierarchies[0].path',
       'faf.locals[0].mimeticPathStructures[0].paths[0]',
     ]);
+
+    const overriddenContext: TReferenceContext = {
+      ...context,
+      inventory: {
+        items: [...items, itemOf(5, 'src/_types', 0)],
+        pathToId: new Map([...context.inventory.pathToId, ['src/_types', 5]]),
+        realPathToId: context.inventory.realPathToId,
+      },
+      treesByOrigin: new Map([
+        [
+          'src',
+          {
+            catalog: {
+              categoryToRole: new Map([
+                [
+                  '_types',
+                  {
+                    allowMultipleSymbols: true,
+                    category: '_types',
+                    form: 'category-nodes',
+                    implicitExtensions: [],
+                    name: 'type',
+                    rank: 0,
+                  },
+                ],
+              ]),
+              extensionToRole: new Map(),
+              roles: [],
+              subGraphRoles: [],
+              topRank: 1,
+            },
+            externalDependencyPairs: [],
+            foreignDomains: [],
+            foreignNodes: { families: [], individualPaths: [] },
+            horizontalHierarchies: [],
+            horizontalHierarchyModels: [],
+            mimeticPathStructures: [],
+            originKind: 'root-layer',
+            originPath: 'src',
+            publicRootNodes: [],
+            rootFragments: [],
+            treeDependencyPairs: [],
+          },
+        ],
+      ]),
+    };
+    const overriddenOutcomes = validateStructuralReferences(
+      {
+        faf: {
+          common: {
+            mimeticPathStructures: [
+              { paths: ['src/_types', 'src/_types'] },
+              { paths: ['src/_apis'] },
+            ],
+          },
+          locals: [
+            {
+              mimeticPathStructures: [{ paths: ['src/_routes'] }],
+              rootLayers: ['src'],
+            },
+          ],
+        },
+      },
+      overriddenContext
+    );
+    expect(
+      overriddenOutcomes.map(
+        (outcome) => `${outcome.propertyPath}|${outcome.constraint}`
+      )
+    ).toEqual([
+      'faf.common.mimeticPathStructures[0].paths[1]|configuration/duplicate-mimetic-path',
+      'faf.common.mimeticPathStructures[0].paths[0]|configuration/incompatible-mimetic-designation',
+      'faf.common.mimeticPathStructures[1].paths[0]|configuration/incompatible-mimetic-designation',
+    ]);
+
+    const validOverriddenOutcomes = validateStructuralReferences(
+      {
+        faf: {
+          common: {
+            mimeticPathStructures: [{ paths: ['src/_apis'] }],
+          },
+          locals: [
+            {
+              mimeticPathStructures: [{ paths: ['src/_routes'] }],
+              rootLayers: ['src'],
+            },
+          ],
+        },
+      },
+      {
+        ...overriddenContext,
+        treesByOrigin: new Map([
+          [
+            'src',
+            {
+              catalog: {
+                categoryToRole: new Map([
+                  [
+                    '_apis',
+                    {
+                      allowMultipleSymbols: false,
+                      category: '_apis',
+                      form: 'fragments',
+                      implicitExtensions: [],
+                      name: 'api',
+                      rank: 0,
+                    },
+                  ],
+                ]),
+                extensionToRole: new Map(),
+                roles: [],
+                subGraphRoles: [],
+                topRank: 1,
+              },
+              externalDependencyPairs: [],
+              foreignDomains: [],
+              foreignNodes: { families: [], individualPaths: [] },
+              horizontalHierarchies: [],
+              horizontalHierarchyModels: [],
+              mimeticPathStructures: [],
+              originKind: 'root-layer',
+              originPath: 'src',
+              publicRootNodes: [],
+              rootFragments: [],
+              treeDependencyPairs: [],
+            },
+          ],
+        ]),
+      }
+    );
+    expect(validOverriddenOutcomes).toEqual([]);
   });
 });

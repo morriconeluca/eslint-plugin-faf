@@ -83,6 +83,7 @@ const buildOf = (
   mimeticPropertyPaths: ReadonlyMap<string, string>
 ): TTreeBuild => ({
   context: {
+    baseDirectory: '/repo',
     catalog: treeOf({}).catalog,
     foreignDomainPaths: new Set(),
     foreignNodePaths: new Set(),
@@ -118,7 +119,8 @@ describe('verifyClassificationReferences', () => {
     ];
     const tree = treeOf({
       externalDependencyPairs: [
-        { from: 'src/_apis/get-user/index.ts', to: 'legacy.ts' },
+        { from: 'src/_apis/get-user/index.ts', to: 'legacy-a.ts' },
+        { from: 'src/_apis/get-user/index.ts', to: 'legacy-b.ts' },
         { from: 'src/main.ts', to: 'legacy.ts' },
         { from: 'src/missing.ts', to: 'legacy.ts' },
         { from: 'src/_apis', to: 'legacy.ts' },

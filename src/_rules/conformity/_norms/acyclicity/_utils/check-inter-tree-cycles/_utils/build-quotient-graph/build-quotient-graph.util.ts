@@ -66,8 +66,14 @@ export function buildQuotientGraph(model: TVerificationModel): TQuotientGraph {
   const fileToTreeIndex = new Map<string, number>();
   for (const item of model.basis.inventory.items) {
     const treeIndex =
-      item.treeOrigin === null ? undefined : originToIndex.get(item.treeOrigin);
-    if (treeIndex !== undefined) {
+      item.kind === 'file' && item.treeOrigin !== null
+        ? originToIndex.get(item.treeOrigin)
+        : undefined;
+    const classification = model.taxonomy.byItemId.get(item.id);
+    const isExcludedNode =
+      classification?.nodeKind === 'foreign-node' ||
+      classification?.nodeKind === null;
+    if (treeIndex !== undefined && !isExcludedNode) {
       fileToTreeIndex.set(item.path, treeIndex);
     }
   }

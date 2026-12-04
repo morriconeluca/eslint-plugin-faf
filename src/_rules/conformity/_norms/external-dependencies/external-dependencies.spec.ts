@@ -21,8 +21,10 @@ import { verifyExternalDependencies } from './external-dependencies.norm.js';
 
 type TModelItemSpec = {
   readonly id: number;
+  readonly isSymlink?: boolean;
   readonly nodeKind: null | TNodeKind;
   readonly path: string;
+  readonly realPath?: string;
   readonly treeOrigin?: null | string;
 };
 
@@ -95,13 +97,13 @@ const buildVerificationModel = (parameters: {
     const invItem: TInventoryItem = {
       depth: 1,
       id: item.id,
-      isSymlink: false,
+      isSymlink: item.isSymlink ?? false,
       kind: 'file',
       parentId: 0,
       path: item.path,
       preorderEnd: item.id,
       preorderStart: item.id,
-      realPath: item.path,
+      realPath: item.realPath ?? item.path,
       treeOrigin: item.treeOrigin === undefined ? 'src' : item.treeOrigin,
     };
     inventoryItems[item.id] = invItem;
@@ -732,5 +734,97 @@ describe('verifyExternalDependencies', () => {
     });
 
     expect(verifyExternalDependencies(model)).toEqual([]);
+  });
+
+  it('authorizes external file and directory symlinks resolved to canonical realPath while rejecting non-external or unmatching targets', () => {
+    const items: readonly TModelItemSpec[] = [
+      { id: 0, nodeKind: 'root-node', path: 'src/high.ts', treeOrigin: 'src' },
+      {
+        id: 1,
+        isSymlink: true,
+        nodeKind: null,
+        path: 'symlink.ts',
+        realPath: 'real.ts',
+        treeOrigin: null,
+      },
+      { id: 2, nodeKind: null, path: 'real.ts', treeOrigin: null },
+      {
+        id: 3,
+        isSymlink: true,
+        nodeKind: null,
+        path: 'legacy-link',
+        realPath: 'real-legacy',
+        treeOrigin: null,
+      },
+      {
+        id: 4,
+        nodeKind: null,
+        path: 'real-legacy/helper.ts',
+        treeOrigin: null,
+      },
+      {
+        id: 5,
+        nodeKind: null,
+        path: 'real-legacy-other/helper.ts',
+        treeOrigin: null,
+      },
+      {
+        id: 6,
+        isSymlink: true,
+        nodeKind: 'root-node',
+        path: 'src/tree-link.ts',
+        realPath: 'real-other.ts',
+        treeOrigin: 'src',
+      },
+      { id: 7, nodeKind: null, path: 'real-other.ts', treeOrigin: null },
+    ];
+    const vertices: readonly TVertexSpec[] = [
+      { nature: { inventoryId: 0, kind: 'tree-node' }, path: 'src/high.ts' },
+      { nature: { kind: 'external-local-file' }, path: 'real.ts' },
+      {
+        nature: { kind: 'external-local-file' },
+        path: 'real-legacy/helper.ts',
+      },
+      {
+        nature: { kind: 'external-local-file' },
+        path: 'real-legacy-other/helper.ts',
+      },
+      { nature: { kind: 'external-local-file' }, path: 'real-other.ts' },
+    ];
+
+    const model = buildVerificationModel({
+      edges: [
+        createEdge('src/high.ts', 'real.ts', '../symlink.js', 0),
+        createEdge(
+          'src/high.ts',
+          'real-legacy/helper.ts',
+          '../legacy-link/helper.js',
+          1
+        ),
+        createEdge(
+          'src/high.ts',
+          'real-legacy-other/helper.ts',
+          '../real-legacy-other/helper.js',
+          2
+        ),
+        createEdge('src/high.ts', 'real-other.ts', './tree-link.js', 3),
+      ],
+      items,
+      trees: [
+        createTree('src', [
+          { from: 'src/high.ts', to: 'symlink.ts' },
+          { from: 'src/high.ts', to: 'legacy-link' },
+          { from: 'src/high.ts', to: 'src/tree-link.ts' },
+        ]),
+      ],
+      vertices,
+    });
+
+    const outcomes = verifyExternalDependencies(model);
+    expect(outcomes).toHaveLength(2);
+    expect(outcomes).toMatchObject([
+      { to: 'real-legacy-other/helper.ts' },
+      { to: 'real-other.ts' },
+    ]);
   });
 });

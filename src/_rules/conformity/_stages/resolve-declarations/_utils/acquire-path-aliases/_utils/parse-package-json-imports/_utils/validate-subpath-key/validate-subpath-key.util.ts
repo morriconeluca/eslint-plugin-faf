@@ -8,6 +8,11 @@ import {
 } from '../../../../_acquire-path-aliases@shared/_constants/acquire-path-aliases.constant.js';
 
 export function validateSubpathKey(key: string): TValidateSubpathKeyResult {
+  const INVALID_ALIAS_SOURCE = 'configuration/invalid-alias-source' as const;
+  const UNRESOLVABLE_ALIAS_BASE =
+    'configuration/unresolvable-alias-base' as const;
+  const INVALID_SUBPATH_SEGMENTS = new Set(['', '.', '..']);
+
   const createSubpathOutcome = (
     constraint:
       | 'configuration/invalid-alias-key'
@@ -21,10 +26,28 @@ export function validateSubpathKey(key: string): TValidateSubpathKeyResult {
       propertyPath: `${PACKAGE_JSON_IMPORTS_PROPERTY_PATH}.${key}`,
     });
 
+  const hasValidSubpathSegments = (hasWildcardKey: boolean): boolean => {
+    if (
+      (!hasWildcardKey && key.endsWith('/')) ||
+      key.includes('\\') ||
+      key.includes('//')
+    ) {
+      return false;
+    }
+    const withoutWildcard = hasWildcardKey ? key.slice(0, -2) : key;
+    const body = withoutWildcard.slice(
+      withoutWildcard.startsWith('#/') ? 2 : 1
+    );
+    return (
+      body.length > 0 &&
+      body.split('/').every((segment) => !INVALID_SUBPATH_SEGMENTS.has(segment))
+    );
+  };
+
   if (key === '#' || !key.startsWith('#')) {
     return {
       outcome: createSubpathOutcome(
-        'configuration/invalid-alias-source',
+        INVALID_ALIAS_SOURCE,
         `package.json imports subpath keys must start with '#' followed by a path: ${key}`
       ),
     };
@@ -36,39 +59,33 @@ export function validateSubpathKey(key: string): TValidateSubpathKeyResult {
   if (starCount > 1) {
     return {
       outcome: createSubpathOutcome(
-        'configuration/unresolvable-alias-base',
+        UNRESOLVABLE_ALIAS_BASE,
         `package.json imports subpath key cannot contain multiple wildcards: ${key}`
       ),
     };
   }
 
-  if (starCount === 1) {
-    if (key.endsWith('/*')) {
-      return {
-        hasWildcardKey: true,
-        prefix: key.slice(0, -2),
-      };
-    }
-
+  const hasWildcardKey = starCount === 1;
+  if (hasWildcardKey && !key.endsWith('/*')) {
     return {
       outcome: createSubpathOutcome(
-        'configuration/unresolvable-alias-base',
+        UNRESOLVABLE_ALIAS_BASE,
         `Wildcard in package.json imports subpath key must be terminal and preceded by a slash: ${key}`
       ),
     };
   }
 
-  if (key.endsWith('/')) {
+  if (!hasValidSubpathSegments(hasWildcardKey)) {
     return {
       outcome: createSubpathOutcome(
-        'configuration/invalid-alias-source',
-        `package.json imports subpath key must not end with a slash: ${key}`
+        INVALID_ALIAS_SOURCE,
+        `package.json imports subpath key has invalid syntax or path segments: ${key}`
       ),
     };
   }
 
   return {
-    hasWildcardKey: false,
-    prefix: key,
+    hasWildcardKey,
+    prefix: hasWildcardKey ? key.slice(0, -2) : key,
   };
 }

@@ -14,31 +14,36 @@ import {
 export function classifyWorkerOutcome(
   input: TClassifyWorkerOutcomeInput
 ): TLoadConfigResult {
+  const CONFIG_LOAD_FAILURE = 'configuration/config-load-failure' as const;
+  const COMMONJS_PACKAGE_TYPE = 'configuration/commonjs-package-type' as const;
+  const INVALID_PAYLOAD_MESSAGE =
+    'Worker terminated without transmitting a valid configuration payload';
+  const DEFAULT_PROPERTY = 'default';
+
   const { configPath, rawMessage } = input;
   const configElement = nodePath.basename(configPath);
-  const configLoadFailure = 'configuration/config-load-failure' as const;
-  const invalidPayloadMessage =
-    'Worker terminated without transmitting a valid configuration payload';
-  const defaultProperty = 'default';
+  const isCommonJs = input.packageJson?.['type'] === 'commonjs';
 
   const makeFailure = (
     constraint: TConfigConstraint,
+    loadedFiles: readonly string[],
     detail?: string
   ): TLoadConfigResult => ({
+    loadedFiles,
     ok: false,
     outcomes: [
       createOutcome.configuration(constraint, {
         ...(detail !== undefined && { detail }),
         element: configElement,
-        propertyPath: defaultProperty,
+        propertyPath: DEFAULT_PROPERTY,
       }),
     ],
   });
 
-  const isCommonJsConfig = (): boolean =>
-    input.packageJson?.['type'] === 'commonjs';
-
-  const classifyError = (errorPayload: unknown): TLoadConfigResult => {
+  const classifyError = (
+    errorPayload: unknown,
+    loadedFiles: readonly string[]
+  ): TLoadConfigResult => {
     const parsedError = workerErrorSchema.safeParse(errorPayload);
     const code = parsedError.success ? parsedError.data.code : undefined;
     const message = parsedError.success ? (parsedError.data.message ?? '') : '';
@@ -50,6 +55,7 @@ export function classifyWorkerOutcome(
     ) {
       return makeFailure(
         'configuration/unsupported-typescript-syntax',
+        loadedFiles,
         `Non-strippable TypeScript syntax violates configuration constraints: ${message}${codeSuffix}`
       );
     }
@@ -60,60 +66,75 @@ export function classifyWorkerOutcome(
     ) {
       return makeFailure(
         'configuration/unresolved-relative-import',
+        loadedFiles,
         `Relative import without explicit file extension violates configuration constraints: ${message}${codeSuffix}`
       );
     }
 
-    return isCommonJsConfig()
+    return isCommonJs
       ? makeFailure(
-          'configuration/commonjs-package-type',
+          COMMONJS_PACKAGE_TYPE,
+          loadedFiles,
           `Package configuration declaring "type": "commonjs" violates configuration constraints: ${message}${codeSuffix}. TypeScript ES module loading requires "type": "module" in package.json.`
         )
       : makeFailure(
-          configLoadFailure,
+          CONFIG_LOAD_FAILURE,
+          loadedFiles,
           `Failed to load ${configElement}: ${message}${codeSuffix}`
         );
   };
 
   const parsedMessage = workerMessageSchema.safeParse(rawMessage);
   if (!parsedMessage.success) {
-    return makeFailure(configLoadFailure, invalidPayloadMessage);
+    return makeFailure(CONFIG_LOAD_FAILURE, [], INVALID_PAYLOAD_MESSAGE);
   }
 
   const payload = parsedMessage.data;
-  switch (payload.kind) {
-    case 'clone-error': {
-      const cloneMessage =
-        typeof payload.message === 'string'
-          ? payload.message
-          : 'Unknown data clone error';
-      return makeFailure(
-        'configuration/unclonable-config-value',
-        `Exported configuration default value could not be cloned via structured clone: ${cloneMessage}`
-      );
-    }
-    case 'error': {
-      return classifyError(payload.error);
-    }
-    case 'function': {
-      return makeFailure('configuration/invalid-default-export-function');
-    }
-    case 'missing': {
-      return makeFailure('configuration/missing-default-export');
-    }
-    case 'thenable': {
-      return makeFailure('configuration/invalid-default-export-promise');
-    }
-    case 'value': {
-      return {
-        ok: true,
-        value: {
-          config: payload.value,
-          configDirectory: nodePath.dirname(configPath),
-          configPath,
-          loadedFiles: payload.loadedFiles,
-        },
-      };
-    }
+  const loadedFiles = payload.loadedFiles ?? [];
+
+  if (payload.kind === 'error') {
+    return classifyError(payload.error, loadedFiles);
   }
+
+  if (isCommonJs) {
+    return makeFailure(
+      COMMONJS_PACKAGE_TYPE,
+      loadedFiles,
+      'Package configuration declaring "type": "commonjs" violates configuration constraints. TypeScript ES module loading requires "type": "module" in package.json.'
+    );
+  }
+
+  if (payload.kind === 'value') {
+    return {
+      ok: true,
+      value: {
+        config: payload.value,
+        configDirectory: nodePath.dirname(configPath),
+        configPath,
+        loadedFiles: payload.loadedFiles,
+      },
+    };
+  }
+
+  if (payload.kind === 'clone-error') {
+    const cloneMessage =
+      typeof payload.message === 'string'
+        ? payload.message
+        : 'Unknown data clone error';
+    return makeFailure(
+      'configuration/unclonable-config-value',
+      loadedFiles,
+      `Exported configuration default value could not be cloned via structured clone: ${cloneMessage}`
+    );
+  }
+
+  const simpleConstraintMap: Readonly<
+    Record<'function' | 'missing' | 'thenable', TConfigConstraint>
+  > = {
+    function: 'configuration/invalid-default-export-function',
+    missing: 'configuration/missing-default-export',
+    thenable: 'configuration/invalid-default-export-promise',
+  };
+
+  return makeFailure(simpleConstraintMap[payload.kind], loadedFiles);
 }

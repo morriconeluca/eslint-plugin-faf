@@ -1,4 +1,5 @@
 import type {
+  TEffectiveTree,
   TEntryKind,
   TInventory,
   TOriginKind,
@@ -92,6 +93,11 @@ export type TReferenceContext = {
    * Map from tree origin path to ownership metadata.
    */
   readonly ownedOrigins: ReadonlyMap<string, TOwnedOrigin>;
+
+  /**
+   * Optional map from tree origin path to effective tree specification.
+   */
+  readonly treesByOrigin?: ReadonlyMap<string, TEffectiveTree>;
 };
 
 /**

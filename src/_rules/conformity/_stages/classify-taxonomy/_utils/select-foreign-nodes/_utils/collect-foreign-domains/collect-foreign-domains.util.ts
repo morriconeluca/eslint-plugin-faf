@@ -38,6 +38,7 @@ export function collectForeignDomains(
       domainItemId === undefined ? undefined : inventory.items[domainItemId];
     if (
       domainItem !== undefined &&
+      domainItem.id !== originItem.id &&
       domainItem.kind === 'directory' &&
       isDescendantOrSelf(domainItem, originItem)
     ) {

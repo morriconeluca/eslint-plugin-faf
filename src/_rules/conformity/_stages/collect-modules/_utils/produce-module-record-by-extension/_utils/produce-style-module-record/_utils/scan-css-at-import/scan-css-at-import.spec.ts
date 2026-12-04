@@ -176,4 +176,19 @@ describe('scanCssAtImport', () => {
 
     expect(result.raw).toBe(expectedRaw);
   });
+
+  it('skips newlines, form feeds, comments, and quoted strings in @import statements', () => {
+    const input = '@import\n\f/* lead */ "a.css" /* ; } */ layer("x;y");\n';
+    const multiline = scanCssAtImport(input, 0, false);
+    expect(multiline.raw).toBe('a.css');
+    expect(multiline.nextIndex).toBe(input.length - 1);
+
+    const sassWithNewlineAfterKeyword = scanCssAtImport(
+      '@import\n"a.sass"',
+      0,
+      true
+    );
+    expect(sassWithNewlineAfterKeyword.raw).toBeUndefined();
+    expect(sassWithNewlineAfterKeyword.nextIndex).toBe(0);
+  });
 });

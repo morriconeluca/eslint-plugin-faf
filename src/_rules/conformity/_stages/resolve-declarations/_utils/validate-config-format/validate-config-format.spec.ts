@@ -1278,4 +1278,416 @@ describe('validateConfigFormat', () => {
       ).toBe(true);
     });
   });
+
+  describe('non-plain objects, cyclic graphs, null deduplication, and cross-scope catalog invariants', () => {
+    it('rejects Date, Map, Set, RegExp, and custom-prototype objects cleanly with invalid-type', () => {
+      const customPrototype = { customMarker: true };
+      const customInstance: Record<string, unknown> = {
+        faf: {
+          locals: [
+            {
+              roles: [{ category: '_utils', name: 'util' }],
+              rootLayers: ['src'],
+            },
+          ],
+        },
+      };
+      Object.setPrototypeOf(customInstance, customPrototype);
+      for (const candidate of [
+        new Date(),
+        new Map(),
+        new Set(),
+        /abc/,
+        customInstance,
+        { faf: { common: new Map(), locals: [{ rootLayers: ['src'] }] } },
+        { faf: { locals: [new Date()] } },
+      ]) {
+        const result = validateConfigFormat(candidate);
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+          expect(
+            result.outcomes.some(
+              (outcome) => outcome.constraint === 'configuration/invalid-type'
+            )
+          ).toBe(true);
+        }
+      }
+    });
+
+    it('rejects cyclic configuration graphs cleanly without stack overflow', () => {
+      const subRootFragments: unknown[] = [];
+      const fragment: Record<string, unknown> = {
+        path: 'src',
+        rootNodes: [],
+        subRootFragments,
+      };
+      subRootFragments.push(fragment);
+      const cyclic: Record<string, unknown> = {
+        faf: {
+          locals: [
+            {
+              roles: [{ category: '_utils', name: 'util' }],
+              rootFragments: [fragment],
+            },
+          ],
+        },
+      };
+
+      const result = validateConfigFormat(cyclic);
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        return;
+      }
+
+      expect(result.outcomes).toHaveLength(1);
+      expect(result.outcomes[0]).toMatchObject({
+        constraint: 'configuration/invalid-type',
+        family: 'configuration',
+        propertyPath: 'faf.locals[0].rootFragments[0].subRootFragments[0]',
+      });
+      expect(result.outcomes[0]?.message).toContain(
+        'Configuration contains a circular reference'
+      );
+    });
+
+    it('reports exact propertyPath and detail for direct root cycles and nested faf.common cycles', () => {
+      const directRoot: Record<string, unknown> = {};
+      directRoot['self'] = directRoot;
+      const directResult = validateConfigFormat(directRoot);
+      expect(directResult.ok).toBe(false);
+      if (!directResult.ok) {
+        expect(directResult.outcomes).toHaveLength(1);
+        expect(directResult.outcomes[0]).toMatchObject({
+          constraint: 'configuration/invalid-type',
+          family: 'configuration',
+          propertyPath: 'self',
+        });
+        expect(directResult.outcomes[0]?.message).toContain(
+          'Configuration contains a circular reference'
+        );
+      }
+
+      const commonNode: Record<string, unknown> = {};
+      commonNode['next'] = commonNode;
+      const nestedResult = validateConfigFormat({
+        faf: {
+          common: { roles: commonNode },
+          locals: [{ rootLayers: ['src'] }],
+        },
+      });
+      expect(nestedResult.ok).toBe(false);
+      if (nestedResult.ok) {
+        return;
+      }
+
+      expect(nestedResult.outcomes).toHaveLength(1);
+      expect(nestedResult.outcomes[0]).toMatchObject({
+        constraint: 'configuration/invalid-type',
+        family: 'configuration',
+        propertyPath: 'faf.common.roles.next',
+      });
+      expect(nestedResult.outcomes[0]?.message).toContain(
+        'Configuration contains a circular reference'
+      );
+    });
+
+    it('accepts non-cyclic shared DAG objects and rejects primitive or null configurations', () => {
+      const sharedRole = { category: '_utils', name: 'util' };
+      const dagResult = validateConfigFormat({
+        faf: {
+          common: { roles: [sharedRole] },
+          locals: [{ roles: [sharedRole], rootLayers: ['src'] }],
+        },
+      });
+      expect(dagResult.ok).toBe(true);
+
+      for (const primitive of [null, undefined, 'string', 42, true]) {
+        const primitiveResult = validateConfigFormat(primitive);
+        expect(primitiveResult.ok).toBe(false);
+      }
+    });
+
+    it('emits only one null-forbidden diagnostic per null optional property', () => {
+      const result = validateConfigFormat({
+        faf: {
+          common: {
+            aliases: null,
+            foreignDomains: null,
+            roles: null,
+          },
+          locals: [
+            {
+              publicRootNodes: null,
+              rootLayers: ['src'],
+            },
+          ],
+        },
+      });
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        return;
+      }
+
+      expect(result.outcomes).toHaveLength(4);
+      expect(
+        result.outcomes.every(
+          (outcome) => outcome.constraint === 'configuration/null-forbidden'
+        )
+      ).toBe(true);
+    });
+
+    it('enforces catalog invariants across inherited common and overridden local roles/subGraphRoles without duplicates', () => {
+      const roleConflict = validateConfigFormat({
+        faf: {
+          common: {
+            subGraphRoles: [{ name: 'util' }],
+          },
+          locals: [
+            {
+              roles: [{ category: '_utils', name: 'util' }],
+              rootLayers: ['src'],
+            },
+          ],
+        },
+      });
+      expect(roleConflict.ok).toBe(false);
+      if (!roleConflict.ok) {
+        expect(roleConflict.outcomes).toHaveLength(1);
+        expect(roleConflict.outcomes[0]?.constraint).toBe(
+          'configuration/role-name-conflict'
+        );
+      }
+
+      const extensionPrefixConflict = validateConfigFormat({
+        faf: {
+          common: {
+            roles: [
+              {
+                category: '_fonts',
+                implicitRoleExtensions: ['.spec.woff2'],
+                isCategoryNode: true,
+                name: 'font',
+              },
+            ],
+          },
+          locals: [
+            {
+              rootLayers: ['src'],
+              subGraphRoles: [{ name: 'spec' }],
+            },
+          ],
+        },
+      });
+      expect(extensionPrefixConflict.ok).toBe(false);
+      if (extensionPrefixConflict.ok) {
+        return;
+      }
+
+      expect(extensionPrefixConflict.outcomes).toHaveLength(1);
+      expect(extensionPrefixConflict.outcomes[0]?.constraint).toBe(
+        'configuration/implicit-extension-role-name-prefix'
+      );
+
+      const commonDuplicateWithLocalSubGraph = validateConfigFormat({
+        faf: {
+          common: {
+            roles: [
+              { category: '_utils', name: 'util' },
+              { category: '_types', name: 'util' },
+            ],
+          },
+          locals: [
+            {
+              rootLayers: ['src'],
+              subGraphRoles: [{ name: 'util' }],
+            },
+          ],
+        },
+      });
+      expect(commonDuplicateWithLocalSubGraph.ok).toBe(false);
+      if (!commonDuplicateWithLocalSubGraph.ok) {
+        expect(commonDuplicateWithLocalSubGraph.outcomes).toHaveLength(2);
+        expect(
+          commonDuplicateWithLocalSubGraph.outcomes.map(
+            (outcome) => outcome.constraint
+          )
+        ).toEqual([
+          'configuration/duplicate-role-name',
+          'configuration/role-name-conflict',
+        ]);
+      }
+
+      const localDuplicateWithCommonSubGraph = validateConfigFormat({
+        faf: {
+          common: {
+            subGraphRoles: [{ name: 'spec' }],
+          },
+          locals: [
+            {
+              roles: [
+                { category: '_utils', name: 'util' },
+                { category: '_types', name: 'util' },
+              ],
+              rootLayers: ['src'],
+            },
+          ],
+        },
+      });
+      expect(localDuplicateWithCommonSubGraph.ok).toBe(false);
+      if (!localDuplicateWithCommonSubGraph.ok) {
+        expect(localDuplicateWithCommonSubGraph.outcomes).toHaveLength(1);
+        expect(localDuplicateWithCommonSubGraph.outcomes[0]?.constraint).toBe(
+          'configuration/duplicate-role-name'
+        );
+      }
+
+      const multiLocalDeduplicationAndDistinct = validateConfigFormat({
+        faf: {
+          common: {
+            roles: [
+              {
+                category: '_fonts',
+                implicitRoleExtensions: ['.spec.woff2'],
+                isCategoryNode: true,
+                name: 'font',
+              },
+            ],
+            subGraphRoles: [{ name: 'util' }],
+          },
+          locals: [
+            {
+              roles: [{ category: '_utils', name: 'util' }],
+              rootLayers: ['src'],
+            },
+            {
+              roles: [{ category: '_utils', name: 'util' }],
+              rootLayers: ['app'],
+            },
+            {
+              rootLayers: ['lib'],
+              subGraphRoles: [{ name: 'spec' }],
+            },
+          ],
+        },
+      });
+      expect(multiLocalDeduplicationAndDistinct.ok).toBe(false);
+      if (multiLocalDeduplicationAndDistinct.ok) {
+        return;
+      }
+
+      expect(multiLocalDeduplicationAndDistinct.outcomes).toHaveLength(2);
+      expect(
+        multiLocalDeduplicationAndDistinct.outcomes.map(
+          (outcome) => outcome.constraint
+        )
+      ).toEqual([
+        'configuration/role-name-conflict',
+        'configuration/implicit-extension-role-name-prefix',
+      ]);
+    });
+
+    it('checks common horizontalHierarchyModels even when all locals override roles, and inherits across explicit undefined overrides', () => {
+      const commonModelWithOverriddenLocals = validateConfigFormat({
+        faf: {
+          common: {
+            horizontalHierarchyModels: [[['_types'], ['_molecules']]],
+            roles: [{ category: '_types', name: 'type' }],
+          },
+          locals: [
+            {
+              roles: [{ category: '_utils', name: 'util' }],
+              rootLayers: ['src'],
+            },
+          ],
+        },
+      });
+      expect(commonModelWithOverriddenLocals.ok).toBe(false);
+      if (!commonModelWithOverriddenLocals.ok) {
+        expect(commonModelWithOverriddenLocals.outcomes).toHaveLength(1);
+        expect(commonModelWithOverriddenLocals.outcomes[0]).toMatchObject({
+          constraint:
+            'configuration/horizontal-hierarchy-model-category-conflict',
+          propertyPath: 'faf.common.horizontalHierarchyModels[0][0][0]',
+        });
+      }
+
+      const explicitUndefinedLocalRoles: Record<string, unknown> = {
+        horizontalHierarchyModels: [[['_atoms'], ['_utils']]],
+        rootLayers: ['src'],
+      };
+      Object.defineProperty(explicitUndefinedLocalRoles, 'roles', {
+        enumerable: true,
+        value: void 0,
+      });
+      const inheritedRolesResult = validateConfigFormat({
+        faf: {
+          common: { roles: [{ category: '_utils', name: 'util' }] },
+          locals: [explicitUndefinedLocalRoles],
+        },
+      });
+      expect(inheritedRolesResult.ok).toBe(false);
+      if (!inheritedRolesResult.ok) {
+        expect(
+          inheritedRolesResult.outcomes.map((outcome) => outcome.constraint)
+        ).toEqual([
+          'configuration/explicit-undefined',
+          'configuration/horizontal-hierarchy-model-category-conflict',
+        ]);
+      }
+
+      const explicitUndefinedLocalSubGraphs: Record<string, unknown> = {
+        roles: [{ category: '_utils', name: 'util' }],
+        rootLayers: ['src'],
+      };
+      Object.defineProperty(explicitUndefinedLocalSubGraphs, 'subGraphRoles', {
+        enumerable: true,
+        value: void 0,
+      });
+      const inheritedSubGraphsResult = validateConfigFormat({
+        faf: {
+          common: { subGraphRoles: [{ name: 'util' }] },
+          locals: [explicitUndefinedLocalSubGraphs],
+        },
+      });
+      expect(inheritedSubGraphsResult.ok).toBe(false);
+      if (!inheritedSubGraphsResult.ok) {
+        expect(
+          inheritedSubGraphsResult.outcomes.map((outcome) => outcome.constraint)
+        ).toEqual([
+          'configuration/explicit-undefined',
+          'configuration/role-name-conflict',
+        ]);
+      }
+
+      const explicitUndefinedLocalModels: Record<string, unknown> = {
+        roles: [{ category: '_utils', name: 'util' }],
+        rootLayers: ['src'],
+      };
+      Object.defineProperty(
+        explicitUndefinedLocalModels,
+        'horizontalHierarchyModels',
+        {
+          enumerable: true,
+          value: void 0,
+        }
+      );
+      const inheritedModelsResult = validateConfigFormat({
+        faf: {
+          common: {
+            horizontalHierarchyModels: [[['_atoms'], ['_utils']]],
+          },
+          locals: [explicitUndefinedLocalModels],
+        },
+      });
+      expect(inheritedModelsResult.ok).toBe(false);
+      if (!inheritedModelsResult.ok) {
+        expect(
+          inheritedModelsResult.outcomes.map((outcome) => outcome.constraint)
+        ).toEqual([
+          'configuration/explicit-undefined',
+          'configuration/horizontal-hierarchy-model-category-conflict',
+        ]);
+      }
+    });
+  });
 });

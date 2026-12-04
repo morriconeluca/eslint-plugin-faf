@@ -32,7 +32,8 @@ export function classifyOneTree(
   inventory: TInventory,
   itemsByParentId: ReadonlyMap<number, readonly TInventoryItem[]>,
   tree: TEffectiveTree,
-  treeIndex: number
+  treeIndex: number,
+  baseDirectory = ''
 ): {
   readonly classifications: readonly TItemClassification[];
   readonly outcomes: readonly TConfigOutcome[];
@@ -50,7 +51,8 @@ export function classifyOneTree(
     tree,
     treeIndex,
     getRoleFromName,
-    selection
+    selection,
+    baseDirectory
   );
   const outcomes: TConfigOutcome[] = [...treeBuild.outcomes];
   const drafts = new Map<number, TClassificationDraft>();

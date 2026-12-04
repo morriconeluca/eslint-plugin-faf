@@ -69,10 +69,13 @@ export function classifyResolutionTarget(
         return !normResolved.startsWith('../');
       }
 
+      const suffix = normResolved.slice(normAlt.length);
+      const isExtensionMatch = suffix.startsWith('.') && !suffix.includes('/');
+
       if (
+        isExtensionMatch ||
         normResolved === normAlt ||
-        normResolved.startsWith(`${normAlt}/`) ||
-        normResolved.startsWith(`${normAlt}.`)
+        normResolved.startsWith(`${normAlt}/`)
       ) {
         return true;
       }

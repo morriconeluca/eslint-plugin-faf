@@ -70,92 +70,78 @@ const originIssue = (local: {
     : soleOrigin(local.rootFragments, 'rootFragments');
 };
 
-const localObject = z
-  .strictObject(
+const localObject = formFields.plainObject(
+  z
+    .strictObject(
+      {
+        ...shapeOf(SHARED_KEYS),
+        aliases: z.any().optional(),
+        horizontalHierarchies: formFields.optionalProperty(),
+        rootFragments: z.any().optional(),
+        rootLayers: z.any().optional(),
+      },
+      {
+        error: keysDiagnostic,
+      }
+    )
+    .superRefine((local, context) => {
+      const issue = originIssue(local);
+      if (issue !== null) {
+        context.addIssue({
+          code: 'custom',
+          message: issue.message,
+          path: [...issue.path],
+        });
+      }
+    })
+);
+
+const commonObject = formFields.plainObject(
+  z.strictObject(
     {
-      ...shapeOf(SHARED_KEYS),
-      aliases: z.any().optional(),
-      horizontalHierarchies: formFields.optionalProperty(),
+      ...shapeOf(['aliases', ...SHARED_KEYS]),
+      horizontalHierarchies: z.any().optional(),
       rootFragments: z.any().optional(),
       rootLayers: z.any().optional(),
     },
     {
-      error: (issue) =>
-        issue.code === 'unrecognized_keys'
-          ? keysDiagnostic()
-          : formFields.nullOrType(issue.input),
+      error: keysDiagnostic,
+    }
+  ),
+  (input) => formFields.presenceIssue(input)
+);
+
+const fafObject = formFields.plainObject(
+  z.strictObject(
+    {
+      common: commonObject.exactOptional(),
+      locals: z
+        .array(localObject, {
+          error: (issue) =>
+            issue.input === undefined
+              ? formFields.requiredAbsence()
+              : formFields.nullOrType(issue.input),
+        })
+        .min(1, {
+          error: () => formFields.fixed(EMPTY_LIST),
+        })
+        .readonly(),
+    },
+    {
+      error: keysDiagnostic,
+    }
+  ),
+  (input) =>
+    input === undefined
+      ? formFields.requiredAbsence()
+      : formFields.nullOrType(input)
+);
+
+export const configFormatSchema = formFields.plainObject(
+  z.strictObject(
+    { faf: fafObject },
+    {
+      error: keysDiagnostic,
     }
   )
-  .superRefine((local, context) => {
-    const issue = originIssue(local);
-    if (issue !== null) {
-      context.addIssue({
-        code: 'custom',
-        message: issue.message,
-        path: [...issue.path],
-      });
-    }
-  });
-
-const commonObject = z.strictObject(
-  {
-    ...shapeOf(['aliases', ...SHARED_KEYS]),
-    horizontalHierarchies: z.any().optional(),
-    rootFragments: z.any().optional(),
-    rootLayers: z.any().optional(),
-  },
-  {
-    error: (issue) => {
-      if (issue.code === 'unrecognized_keys') {
-        return keysDiagnostic();
-      }
-      if (issue.input === undefined) {
-        return formFields.fixed('configuration/explicit-undefined');
-      }
-      return formFields.nullOrType(issue.input);
-    },
-  }
-);
-
-const fafObject = z.strictObject(
-  {
-    common: commonObject.exactOptional(),
-    locals: z
-      .array(localObject, {
-        error: (issue) =>
-          issue.input === undefined
-            ? formFields.requiredAbsence()
-            : formFields.nullOrType(issue.input),
-      })
-      .readonly(),
-  },
-  {
-    error: (issue) => {
-      if (issue.code === 'unrecognized_keys') {
-        return keysDiagnostic();
-      }
-      if (issue.input === undefined) {
-        return formFields.requiredAbsence();
-      }
-      return formFields.nullOrType(issue.input);
-    },
-  }
-);
-
-const rootObject = z.strictObject(
-  { faf: fafObject },
-  {
-    error: (issue) =>
-      issue.code === 'unrecognized_keys'
-        ? keysDiagnostic()
-        : formFields.nullOrType(issue.input),
-  }
-);
-
-export const configFormatSchema = rootObject.refine(
-  (value) => value.faf.locals.length > 0,
-  {
-    message: formFields.fixed(EMPTY_LIST),
-    path: ['faf', 'locals'],
-  }
 );

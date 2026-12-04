@@ -29,8 +29,73 @@ const dedupeSourceLocations = (
   return deduped;
 };
 
+const collectStatementBoundaries = (
+  record: TModuleRecord
+): readonly TSourceLocation[] => {
+  const boundaries: TSourceLocation[] = Array.from(
+    record.imports,
+    (moduleImport) => moduleImport.position
+  );
+  for (const symbol of record.symbols) {
+    boundaries.push(symbol.position);
+  }
+  for (const moduleExport of record.exports) {
+    if (moduleExport.origin.type === 'local-symbol') {
+      boundaries.push(moduleExport.position);
+    }
+  }
+
+  boundaries.sort(compareSourceLocations);
+  return boundaries;
+};
+
+const findNextBoundary = (
+  position: TSourceLocation,
+  boundaries: readonly TSourceLocation[]
+): TSourceLocation | undefined =>
+  boundaries.find((boundary) => compareSourceLocations(boundary, position) > 0);
+
+const isExportMatchedByDirectReExport = (
+  directReExport: TModuleImport,
+  upperBound: TSourceLocation | undefined,
+  moduleExport: TModuleExport
+): boolean => {
+  const isMatchesSpecifier =
+    'specifier' in moduleExport.origin &&
+    moduleExport.origin.specifier === directReExport.specifier;
+  if (!isMatchesSpecifier) {
+    return false;
+  }
+
+  if (directReExport.isTypeOnly && !moduleExport.isTypeOnly) {
+    return false;
+  }
+
+  if (
+    directReExport.kind === 'export-all-from' ||
+    moduleExport.origin.type === 'export-all'
+  ) {
+    return (
+      compareSourceLocations(directReExport.position, moduleExport.position) ===
+      0
+    );
+  }
+
+  if (
+    compareSourceLocations(directReExport.position, moduleExport.position) > 0
+  ) {
+    return false;
+  }
+
+  return (
+    upperBound === undefined ||
+    compareSourceLocations(moduleExport.position, upperBound) < 0
+  );
+};
+
 const hasMatchingDirectReExport = (
   directReExport: TModuleImport,
+  upperBound: TSourceLocation | undefined,
   reExports: readonly TModuleExport[],
   handledExports: Set<TModuleExport>
 ): boolean => {
@@ -39,10 +104,7 @@ const hasMatchingDirectReExport = (
   for (const moduleExport of reExports) {
     const isEligible =
       !handledExports.has(moduleExport) &&
-      'specifier' in moduleExport.origin &&
-      moduleExport.origin.specifier === directReExport.specifier &&
-      compareSourceLocations(directReExport.position, moduleExport.position) <=
-        0;
+      isExportMatchedByDirectReExport(directReExport, upperBound, moduleExport);
 
     if (!isEligible) {
       continue;
@@ -79,11 +141,20 @@ export function collectReExportPositions(
     return [];
   }
 
+  const boundaries = collectStatementBoundaries(record);
   const positions: TSourceLocation[] = [];
   const handledExports = new Set<TModuleExport>();
 
   for (const directReExport of directReExports) {
-    if (hasMatchingDirectReExport(directReExport, reExports, handledExports)) {
+    const upperBound = findNextBoundary(directReExport.position, boundaries);
+    if (
+      hasMatchingDirectReExport(
+        directReExport,
+        upperBound,
+        reExports,
+        handledExports
+      )
+    ) {
       positions.push({ column: 1, line: directReExport.position.line });
     }
   }

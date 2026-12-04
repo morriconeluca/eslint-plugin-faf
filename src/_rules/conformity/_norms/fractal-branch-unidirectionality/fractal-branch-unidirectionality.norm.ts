@@ -4,9 +4,10 @@ import type { TVerificationModel } from '../../_conformity@shared/_types/verific
 import { findBranchViolationPaths } from './_utils/find-branch-violation-paths/index.js';
 import {
   buildBranchUnidirectionalityOutcome,
+  canStartFromBranchEdge,
   collectBranchCandidateSources,
   compareBranchOutcomes,
-  isFractalBranchUnidirectionalityViolation,
+  getFractalBranchViolationScope,
 } from './fractal-branch-unidirectionality.util.js';
 
 export function verifyFractalBranchUnidirectionality(
@@ -25,14 +26,18 @@ export function verifyFractalBranchUnidirectionality(
   );
   const violations = findBranchViolationPaths({
     candidateSources,
-    graph,
-    isViolation: (sourcePath, destinationPath) =>
-      isFractalBranchUnidirectionalityViolation(
+    canExpandStartEdge: (sourcePath, destinationPath) =>
+      canStartFromBranchEdge(sourcePath, destinationPath, inventory, taxonomy),
+    getViolationScope: (sourcePath, destinationPath) =>
+      getFractalBranchViolationScope(
         sourcePath,
         destinationPath,
         inventory,
         taxonomy
       ),
+    graph,
+    isTraversable: (path) =>
+      taxonomy.byPath.get(path)?.nodeKind !== 'foreign-node',
   });
 
   const outcomes = violations.map((violation) =>

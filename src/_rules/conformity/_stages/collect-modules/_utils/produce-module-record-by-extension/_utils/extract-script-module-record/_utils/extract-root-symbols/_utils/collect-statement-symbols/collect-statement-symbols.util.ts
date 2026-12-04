@@ -9,6 +9,7 @@ import type {
   TSInterfaceDeclaration,
   TSModuleDeclaration,
   TSTypeAliasDeclaration,
+  TSTypeName,
   VariableDeclaration,
 } from 'oxc-parser';
 
@@ -24,6 +25,7 @@ export function collectStatementSymbols(
   const VALUE_STATEMENT_TYPES = new Set([
     'ClassDeclaration',
     'FunctionDeclaration',
+    'TSDeclareFunction',
     'TSEnumDeclaration',
     'VariableDeclaration',
   ]);
@@ -92,13 +94,20 @@ export function collectStatementSymbols(
   const collectNamespaceSymbols = (
     statement: TSGlobalDeclaration | TSModuleDeclaration
   ): void => {
-    if (statement.kind !== 'namespace' || statement.id.type !== 'Identifier') {
+    if (statement.kind === 'global') {
+      return;
+    }
+    let rootId: TSModuleDeclaration['id'] | TSTypeName = statement.id;
+    while (rootId.type === 'TSQualifiedName') {
+      rootId = rootId.left;
+    }
+    if (rootId.type !== 'Identifier') {
       return;
     }
     const space = hasValueDeclaration(statement.body) ? 'value' : 'type';
     symbols.push({
-      name: statement.id.name,
-      position: locator(statement.id.start),
+      name: rootId.name,
+      position: locator(rootId.start),
       space,
     });
   };

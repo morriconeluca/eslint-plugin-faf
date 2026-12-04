@@ -5,9 +5,9 @@ import type {
 import type { TVerificationModel } from '../../../../../../_conformity@shared/_types/verification-model.type.js';
 
 import { createOutcome } from '../../../../../../../../_src@shared/_utils/create-outcome/index.js';
-import { compareOrdinal } from '../../../../../../_conformity@shared/_utils/compare-ordinal/index.js';
 import { computeSccs } from '../../../../_acyclicity@shared/_utils/compute-sccs/index.js';
 import { buildTreeAuthorizationGraph } from './_utils/build-tree-authorization-graph/index.js';
+import { isOriginSetPhysicallyCyclic } from './_utils/is-origin-set-physically-cyclic/index.js';
 import { isTreeCycleExercised } from './_utils/is-tree-cycle-exercised/index.js';
 
 export function checkTreeAuthorizations(
@@ -21,28 +21,36 @@ export function checkTreeAuthorizations(
     return [];
   }
 
-  const sccs = computeSccs(treeCount, adjacency);
-  const cyclicTreeSccs = sccs.filter((component) => component.length >= 2);
-  if (cyclicTreeSccs.length === 0) {
-    return [];
-  }
-
+  const cyclicTreeSccs = computeSccs(treeCount, adjacency).filter(
+    (component) => component.length >= 2
+  );
   const fileToTreeOrigin = new Map<string, string>();
-  for (const item of model.basis.inventory.items) {
-    if (item.treeOrigin !== null) {
+  const fileItems = model.basis.inventory.items.filter(
+    (item) => item.kind === 'file' && item.treeOrigin !== null
+  );
+  for (const item of fileItems) {
+    const nodeKind = model.taxonomy.byItemId.get(item.id)?.nodeKind;
+    if (
+      nodeKind !== null &&
+      nodeKind !== 'foreign-node' &&
+      item.treeOrigin !== null
+    ) {
       fileToTreeOrigin.set(item.path, item.treeOrigin);
     }
   }
 
+  const hasPhysicalEdges =
+    model.graph.edgeMetadata.length > 0 || model.crossings.length > 0;
   const outcomes: TUnverifiedOutcome[] = [];
 
   for (const component of cyclicTreeSccs) {
     const originNames = sortedOrigins.filter((_, index) =>
       component.includes(index)
     );
-    originNames.sort(compareOrdinal);
-
-    if (isTreeCycleExercised(originNames, interTreeCycles, fileToTreeOrigin)) {
+    const isExercised = hasPhysicalEdges
+      ? isOriginSetPhysicallyCyclic(originNames, model, fileToTreeOrigin)
+      : isTreeCycleExercised(originNames, interTreeCycles, fileToTreeOrigin);
+    if (isExercised) {
       continue;
     }
 

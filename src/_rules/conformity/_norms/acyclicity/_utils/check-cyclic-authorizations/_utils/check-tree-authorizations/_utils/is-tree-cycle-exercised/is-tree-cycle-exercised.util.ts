@@ -6,37 +6,34 @@ export function isTreeCycleExercised(
   fileToTreeOrigin: ReadonlyMap<string, string>
 ): boolean {
   const originSet = new Set(originNames);
+  const coveredOrigins = new Set<string>();
 
-  function recordSegmentTrees(
-    segment: readonly string[],
-    cycleTrees: Set<string>
-  ): void {
-    const first = segment[0];
-    const last = segment.at(-1);
-    if (first !== undefined) {
-      const src = fileToTreeOrigin.get(first);
-      if (src !== undefined && originSet.has(src)) {
-        cycleTrees.add(src);
+  const collectCycleTrees = (
+    cycle: readonly (readonly string[])[]
+  ): ReadonlySet<string> => {
+    const cycleTrees = new Set<string>();
+    const endpoints = cycle.flatMap((segment) => [segment[0], segment.at(-1)]);
+    for (const endpoint of endpoints) {
+      if (endpoint === undefined) {
+        continue;
+      }
+      const origin = fileToTreeOrigin.get(endpoint);
+      if (origin !== undefined && originSet.has(origin)) {
+        cycleTrees.add(origin);
       }
     }
-    if (last === undefined) {
-      return;
-    }
-    const destination = fileToTreeOrigin.get(last);
-    if (destination !== undefined && originSet.has(destination)) {
-      cycleTrees.add(destination);
-    }
-  }
+    return cycleTrees;
+  };
 
   for (const outcome of interTreeCycles) {
-    const cycleTrees = new Set<string>();
-    for (const segment of outcome.cycle) {
-      recordSegmentTrees(segment, cycleTrees);
+    const cycleTrees = collectCycleTrees(outcome.cycle);
+    if (cycleTrees.size < 2) {
+      continue;
     }
-    if (cycleTrees.size >= 2) {
-      return true;
+    for (const tree of cycleTrees) {
+      coveredOrigins.add(tree);
     }
   }
 
-  return false;
+  return coveredOrigins.size === originSet.size;
 }

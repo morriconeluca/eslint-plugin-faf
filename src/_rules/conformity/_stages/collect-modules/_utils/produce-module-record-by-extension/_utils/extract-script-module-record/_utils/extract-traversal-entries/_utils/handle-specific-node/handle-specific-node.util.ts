@@ -24,18 +24,39 @@ export function handleSpecificNode(
   inlineImports: TModuleImport[],
   unsupportedSyntaxes: TUnsupportedSyntax[]
 ): void {
+  const TRANSPARENT_WRAPPER_TYPES = new Set([
+    'ParenthesizedExpression',
+    'TSAsExpression',
+    'TSNonNullExpression',
+    'TSSatisfiesExpression',
+    'TSTypeAssertion',
+  ]);
+
+  const unwrapTransparentExpressions = (candidate: TAstNode): TAstNode => {
+    let current = candidate;
+    while (TRANSPARENT_WRAPPER_TYPES.has(current.type)) {
+      const inner = current['expression'];
+      if (!isAstNode(inner)) {
+        break;
+      }
+      current = inner;
+    }
+    return current;
+  };
+
   const extractStaticSpecifier = (candidate: TAstNode): null | string => {
-    if (candidate.type === 'Literal') {
-      return typeof candidate['value'] === 'string' ? candidate['value'] : null;
+    const unwrapped = unwrapTransparentExpressions(candidate);
+    if (unwrapped.type === 'Literal') {
+      return typeof unwrapped['value'] === 'string' ? unwrapped['value'] : null;
     }
 
-    if (candidate.type !== 'TemplateLiteral') {
+    if (unwrapped.type !== 'TemplateLiteral') {
       return null;
     }
 
     const extractTemplateSpecifier = (): null | string => {
-      const expressions = candidate['expressions'];
-      const quasis = candidate['quasis'];
+      const expressions = unwrapped['expressions'];
+      const quasis = unwrapped['quasis'];
       if (
         !Array.isArray(expressions) ||
         expressions.length > 0 ||
@@ -142,18 +163,19 @@ export function handleSpecificNode(
   };
 
   const isCommonJsExportAssignment = (left: TAstNode): boolean => {
-    if (left.type !== 'MemberExpression') {
+    let current = unwrapTransparentExpressions(left);
+    if (current.type !== 'MemberExpression') {
       return false;
     }
 
-    let current: TAstNode = left;
     let innermostOnModule: null | TAstNode = null;
 
     while (current.type === 'MemberExpression') {
-      const object = current['object'];
-      if (!isAstNode(object)) {
+      const rawObject = current['object'];
+      if (!isAstNode(rawObject)) {
         return false;
       }
+      const object = unwrapTransparentExpressions(rawObject);
       if (object.type === 'Identifier') {
         if (object['name'] === EXPORTS_NAME) {
           return !isExportsShadowed;

@@ -487,4 +487,49 @@ describe('validateRoles', () => {
       expect(outcome?.message).toContain(propertyPath);
     }
   );
+
+  it.each([
+    'dir/foo.ts',
+    '.',
+    '..',
+    '..css',
+    '.css.',
+    '.foo\\bar',
+    '.gen.ts',
+    '.mock.tsx',
+    '.d.css.ts',
+  ])(
+    'emits exactly one invalid-implicit-extension outcome for %s',
+    (extension) => {
+      const validation = validateRoles(
+        [
+          {
+            category: '_assets',
+            implicitRoleExtensions: [extension],
+            name: 'asset',
+          },
+        ],
+        'faf.common'
+      );
+      expect(validation.outcomes).toHaveLength(1);
+      expect(validation.outcomes[0]?.constraint).toBe(
+        'configuration/invalid-implicit-extension'
+      );
+    }
+  );
+
+  it.each([
+    { category: 'utils', name: 'util' },
+    { category: '_Utils', name: 'util' },
+    { category: '_utils_bad', name: 'util' },
+    { category: '_utils', name: 'Util' },
+    { category: '_utils', name: 'my_util' },
+    { category: '_utils', name: '-util' },
+  ])('rejects non-kebab role name or category: %o', (role) => {
+    const validation = validateRoles([role], 'faf.common');
+    expect(validation.outcomes).toHaveLength(1);
+    expect(validation.outcomes[0]?.constraint).toBe(
+      'configuration/invalid-type'
+    );
+  });
 });

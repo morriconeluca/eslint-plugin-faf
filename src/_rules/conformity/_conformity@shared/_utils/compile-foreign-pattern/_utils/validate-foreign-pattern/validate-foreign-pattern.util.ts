@@ -1,6 +1,7 @@
 import type { TForeignPatternRejectReason } from '../../_compile-foreign-pattern@shared/_types/compile-foreign-pattern.type.js';
 
 import {
+  BACKSLASH,
   BRACE_REGEX,
   DOT_SEGMENTS,
   INVALID_GLOBSTAR_REGEX,
@@ -26,9 +27,13 @@ export function validateForeignPattern(
   if (pattern.startsWith(SLASH)) {
     return 'absolute-pattern';
   }
+  if (pattern.includes(BACKSLASH)) {
+    return 'backslash';
+  }
 
-  const segments = pattern.split(SLASH);
-  for (const segment of segments) {
+  const validateSegment = (
+    segment: string
+  ): null | TForeignPatternRejectReason => {
     if (segment.length === 0) {
       return 'empty-segment';
     }
@@ -37,6 +42,15 @@ export function validateForeignPattern(
     }
     if (INVALID_GLOBSTAR_REGEX.test(segment)) {
       return 'invalid-globstar';
+    }
+    return null;
+  };
+
+  const segments = pattern.split(SLASH);
+  for (const segment of segments) {
+    const reason = validateSegment(segment);
+    if (reason !== null) {
+      return reason;
     }
   }
 

@@ -19,20 +19,42 @@ import { classifyWorkerOutcome } from './_utils/classify-worker-outcome/index.js
 export function loadConfig(input: TLoadConfigInput): TLoadConfigResult {
   const resolvedConfigPath = nodePath.resolve(input.configPath);
 
-  const stats = nodeFs.statSync(resolvedConfigPath, {
-    throwIfNoEntry: false,
-  });
+  const inspectConfigFile = (): null | TLoadConfigResult => {
+    try {
+      const stats = nodeFs.statSync(resolvedConfigPath, {
+        throwIfNoEntry: false,
+      });
+      if (stats === undefined || !stats.isFile()) {
+        return {
+          loadedFiles: [],
+          ok: false,
+          outcomes: [
+            createOutcome.configuration('configuration/missing-config-file', {
+              element: resolvedConfigPath,
+              propertyPath: 'faf',
+            }),
+          ],
+        };
+      }
+      return null;
+    } catch (error: unknown) {
+      return {
+        loadedFiles: [],
+        ok: false,
+        outcomes: [
+          createOutcome.configuration('configuration/config-load-failure', {
+            detail: `Failed to inspect ${nodePath.basename(resolvedConfigPath)}: ${String(error)}`,
+            element: nodePath.basename(resolvedConfigPath),
+            propertyPath: 'default',
+          }),
+        ],
+      };
+    }
+  };
 
-  if (stats === undefined || !stats.isFile()) {
-    return {
-      ok: false,
-      outcomes: [
-        createOutcome.configuration('configuration/missing-config-file', {
-          element: resolvedConfigPath,
-          propertyPath: 'faf',
-        }),
-      ],
-    };
+  const missingResult = inspectConfigFile();
+  if (missingResult !== null) {
+    return missingResult;
   }
 
   const timeoutBudget = input.timeoutMs ?? 30_000;
@@ -52,6 +74,35 @@ export function loadConfig(input: TLoadConfigInput): TLoadConfigResult {
     const { fileUrl, port } = workerData;
     const loadedFiles = [];
     const seenFiles = new Set();
+
+    const validatePlainAcyclic = (root) => {
+      const stack = new Set();
+      const visit = (node) => {
+        if (node === null || typeof node !== "object") {
+          return null;
+        }
+        if (stack.has(node)) {
+          return "Circular reference is not supported in configuration";
+        }
+        if (!Array.isArray(node)) {
+          const prototype = Object.getPrototypeOf(node);
+          if (prototype !== Object.prototype && prototype !== null) {
+            return "Non-plain object or class instance is not supported in configuration";
+          }
+        }
+        stack.add(node);
+        const children = Array.isArray(node) ? node : Object.values(node);
+        for (const child of children) {
+          const issue = visit(child);
+          if (issue !== null) {
+            return issue;
+          }
+        }
+        stack.delete(node);
+        return null;
+      };
+      return visit(root);
+    };
 
     nodeModule.registerHooks({
       load(url, context, nextLoad) {
@@ -87,16 +138,21 @@ export function loadConfig(input: TLoadConfigInput): TLoadConfigResult {
       }
 
       try {
+        const plainError = validatePlainAcyclic(defaultExport);
+        if (plainError !== null) {
+          port.postMessage({ kind: "clone-error", loadedFiles, message: plainError });
+          return;
+        }
         port.postMessage({ kind: "value", loadedFiles, value: defaultExport });
       } catch (cloneError) {
         const message = cloneError instanceof Error ? cloneError.message : String(cloneError);
-        port.postMessage({ kind: "clone-error", message });
+        port.postMessage({ kind: "clone-error", loadedFiles, message });
       }
     } catch (importError) {
       const code = typeof importError === "object" && importError !== null && "code" in importError && typeof importError.code === "string" ? importError.code : undefined;
       const message = importError instanceof Error ? importError.message : String(importError);
       const name = typeof importError === "object" && importError !== null && "name" in importError && typeof importError.name === "string" ? importError.name : undefined;
-      port.postMessage({ error: { code, message, name }, kind: "error" });
+      port.postMessage({ error: { code, message, name }, kind: "error", loadedFiles });
     }
   } catch {} finally {
     if (int32ArrayRef) {
@@ -121,6 +177,7 @@ export function loadConfig(input: TLoadConfigInput): TLoadConfigResult {
     const waitResult = Atomics.wait(int32Array, 0, 0, timeoutBudget);
     if (waitResult === 'timed-out') {
       return {
+        loadedFiles: [],
         ok: false,
         outcomes: [
           createOutcome.unverified('unverified/config-loading-timeout', {

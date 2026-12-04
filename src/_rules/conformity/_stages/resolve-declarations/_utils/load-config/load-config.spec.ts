@@ -680,4 +680,121 @@ describe('loadConfig', () => {
       await fixture.rm();
     }
   });
+
+  it('rejects class instances, non-plain built-in objects, and cyclic references cleanly', async () => {
+    const cases = [
+      'class CustomConfig { faf = { locals: [] }; } export default new CustomConfig();',
+      'export default new Date();',
+      'export default new Map();',
+      'export default { faf: { extra: new Set([1]) } };',
+      'export default { faf: { pattern: /abc/ } };',
+      'const obj: Record<string, unknown> = {}; obj.self = obj; export default obj;',
+    ];
+
+    for (const source of cases) {
+      const fixture = await createFixture({
+        'faf.config.ts': source,
+      });
+
+      try {
+        const configPath = nodePath.join(fixture.path, 'faf.config.ts');
+        const result = loadConfig({ configPath });
+
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+          expect(result.loadedFiles).toContain(configPath);
+          expect(result.outcomes[0]?.constraint).toBe(
+            'configuration/unclonable-config-value'
+          );
+        }
+      } finally {
+        await fixture.rm();
+      }
+    }
+  });
+
+  it('allows shared DAG object references in configuration', async () => {
+    const fixture = await createFixture({
+      'faf.config.ts': `
+        const shared = [{ category: '_utils', name: 'util' }];
+        export default {
+          faf: {
+            common: { roles: shared },
+            locals: [{ roles: shared, rootLayers: ['src'] }],
+          },
+        };
+      `,
+    });
+
+    try {
+      const configPath = nodePath.join(fixture.path, 'faf.config.ts');
+      const result = loadConfig({ configPath });
+      expect(result.ok).toBe(true);
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('rejects module.exports under ancestor package.json declaring type commonjs', async () => {
+    const fixture = await createFixture({
+      'nested/faf.config.ts':
+        'module.exports = { faf: { locals: [{ rootLayers: ["src"] }] } };',
+      'package.json': JSON.stringify({ type: 'commonjs' }),
+    });
+
+    try {
+      const configPath = nodePath.join(fixture.path, 'nested/faf.config.ts');
+      const result = loadConfig({ configPath });
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.outcomes[0]?.constraint).toBe(
+          'configuration/commonjs-package-type'
+        );
+      }
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('preserves loadedFiles when an imported file triggers an evaluation error', async () => {
+    const fixture = await createFixture({
+      'faf.config.ts':
+        'import { roles } from "./roles.ts"; export default { faf: { locals: [{ roles }] } };',
+      'roles.ts': 'export enum BadEnum { A }; export const roles = [];',
+    });
+
+    try {
+      const configPath = nodePath.join(fixture.path, 'faf.config.ts');
+      const rolesPath = nodePath.join(fixture.path, 'roles.ts');
+      const result = loadConfig({ configPath });
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.loadedFiles).toContain(configPath);
+        expect(result.loadedFiles).toContain(rolesPath);
+        expect(result.outcomes[0]?.constraint).toBe(
+          'configuration/unsupported-typescript-syntax'
+        );
+      }
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('returns config-load-failure when statSync fails on invalid path', () => {
+    const result = loadConfig({
+      configPath: `${import.meta.dirname}\0faf.config.ts`,
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      return;
+    }
+
+    expect(result.loadedFiles).toEqual([]);
+    expect(result.outcomes[0]?.constraint).toBe(
+      'configuration/config-load-failure'
+    );
+  });
 });

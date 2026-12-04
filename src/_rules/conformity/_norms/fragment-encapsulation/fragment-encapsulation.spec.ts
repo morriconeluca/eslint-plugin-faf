@@ -6,6 +6,7 @@ import type {
   TInventory,
   TInventoryItem,
   TItemClassification,
+  TLogicalDomainKind,
   TTaxonomyModel,
   TVerificationModel,
 } from '../../_conformity@shared/_types/verification-model.type.js';
@@ -15,7 +16,7 @@ import { verifyFragmentEncapsulation } from './fragment-encapsulation.norm.js';
 
 type TModelEntry = {
   readonly depth: number;
-  readonly domainKind?: 'category' | 'fragment';
+  readonly domainKind?: TLogicalDomainKind;
   readonly id: number;
   readonly kind: 'directory' | 'file';
   readonly nodeKind?:
@@ -805,5 +806,185 @@ describe('verifyFragmentEncapsulation', () => {
     ]);
 
     expect(verifyFragmentEncapsulation(model)).toEqual([]);
+  });
+
+  it('exempts direct self-loops, Private Categories, and Fractal Branches inside the Fragment while rejecting misplaced sub-domains', () => {
+    const entries: TModelEntry[] = [
+      {
+        depth: 0,
+        id: 0,
+        kind: 'directory',
+        parentId: null,
+        path: 'src',
+        preorderEnd: 13,
+        preorderStart: 0,
+      },
+      {
+        depth: 1,
+        domainKind: 'category',
+        id: 1,
+        kind: 'directory',
+        parentId: 0,
+        path: 'src/_components',
+        preorderEnd: 13,
+        preorderStart: 1,
+      },
+      {
+        depth: 2,
+        domainKind: 'fragment',
+        id: 2,
+        kind: 'directory',
+        parentId: 1,
+        path: 'src/_components/table',
+        preorderEnd: 13,
+        preorderStart: 2,
+      },
+      {
+        depth: 3,
+        id: 3,
+        kind: 'file',
+        nodeKind: 'master-node',
+        parentId: 2,
+        path: 'src/_components/table/table.component.tsx',
+        preorderEnd: 3,
+        preorderStart: 3,
+      },
+      {
+        depth: 3,
+        domainKind: 'category',
+        id: 4,
+        kind: 'directory',
+        parentId: 2,
+        path: 'src/_components/table/_utils',
+        preorderEnd: 5,
+        preorderStart: 4,
+      },
+      {
+        depth: 4,
+        id: 5,
+        kind: 'file',
+        nodeKind: 'master-node',
+        parentId: 4,
+        path: 'src/_components/table/_utils/helper.util.ts',
+        preorderEnd: 5,
+        preorderStart: 5,
+      },
+      {
+        depth: 3,
+        domainKind: 'fractal-branch',
+        id: 6,
+        kind: 'directory',
+        parentId: 2,
+        path: 'src/_components/table/_table@shared',
+        preorderEnd: 8,
+        preorderStart: 6,
+      },
+      {
+        depth: 4,
+        domainKind: 'category',
+        id: 7,
+        kind: 'directory',
+        parentId: 6,
+        path: 'src/_components/table/_table@shared/_types',
+        preorderEnd: 8,
+        preorderStart: 7,
+      },
+      {
+        depth: 5,
+        id: 8,
+        kind: 'file',
+        nodeKind: 'master-node',
+        parentId: 7,
+        path: 'src/_components/table/_table@shared/_types/sort.type.ts',
+        preorderEnd: 8,
+        preorderStart: 8,
+      },
+      {
+        depth: 3,
+        id: 9,
+        kind: 'directory',
+        parentId: 2,
+        path: 'src/_components/table/sub',
+        preorderEnd: 10,
+        preorderStart: 9,
+      },
+      {
+        depth: 4,
+        id: 10,
+        kind: 'file',
+        nodeKind: 'master-node',
+        parentId: 9,
+        path: 'src/_components/table/sub/sub.util.ts',
+        preorderEnd: 10,
+        preorderStart: 10,
+      },
+      {
+        depth: 3,
+        domainKind: 'layer',
+        id: 11,
+        kind: 'directory',
+        parentId: 2,
+        path: 'src/_components/table/_layer',
+        preorderEnd: 13,
+        preorderStart: 11,
+      },
+      {
+        depth: 4,
+        id: 12,
+        kind: 'file',
+        nodeKind: 'master-node',
+        parentId: 11,
+        path: 'src/_components/table/_layer/layer.util.ts',
+        preorderEnd: 12,
+        preorderStart: 12,
+      },
+    ];
+
+    const model = buildTestModel(entries, [
+      createEdge(
+        'src/_components/table/table.component.tsx',
+        'src/_components/table/table.component.tsx',
+        './table.component.js',
+        0
+      ),
+      createEdge(
+        'src/_components/table/_utils/helper.util.ts',
+        'src/_components/table/table.component.tsx',
+        '../table.component.js',
+        1
+      ),
+      createEdge(
+        'src/_components/table/_table@shared/_types/sort.type.ts',
+        'src/_components/table/table.component.tsx',
+        '../../table.component.js',
+        2
+      ),
+      createEdge(
+        'src/_components/table/sub/sub.util.ts',
+        'src/_components/table/table.component.tsx',
+        '../table.component.js',
+        3
+      ),
+      createEdge(
+        'src/_components/table/_layer/layer.util.ts',
+        'src/_components/table/table.component.tsx',
+        '../table.component.js',
+        4
+      ),
+    ]);
+
+    const outcomes = verifyFragmentEncapsulation(model);
+    expect(outcomes).toEqual([
+      expect.objectContaining({
+        constraint: 'dependency/fragment-encapsulation',
+        from: 'src/_components/table/_layer/layer.util.ts',
+        to: 'src/_components/table/table.component.tsx',
+      }),
+      expect.objectContaining({
+        constraint: 'dependency/fragment-encapsulation',
+        from: 'src/_components/table/sub/sub.util.ts',
+        to: 'src/_components/table/table.component.tsx',
+      }),
+    ]);
   });
 });

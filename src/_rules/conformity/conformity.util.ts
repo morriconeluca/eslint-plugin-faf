@@ -2,9 +2,18 @@ import type { Rule } from 'eslint';
 
 import nodePath from 'node:path';
 
-import type { TOutcome } from '../../_src@shared/_utils/create-outcome/index.js';
 import type {
+  TFAFConfig,
+  TFAFSharedConfig,
+} from '../../_src@shared/_types/faf-config.type.js';
+import type {
+  TOutcome,
+  TUnverifiedOutcome,
+} from '../../_src@shared/_utils/create-outcome/index.js';
+import type {
+  TInventory,
   TProjectBasis,
+  TTaxonomyModel,
   TVerificationModel,
 } from './_conformity@shared/_types/verification-model.type.js';
 import type {
@@ -13,7 +22,6 @@ import type {
   TVerifyProjectResult,
 } from './conformity.type.js';
 
-import { CONFIG_FILE_NAME } from '../../_src@shared/_constants/faf.constant.js';
 import { toPosixPath } from '../../_src@shared/_utils/to-posix-path/index.js';
 import { compareOrdinal } from './_conformity@shared/_utils/compare-ordinal/index.js';
 import { verifyAccessNodeContract } from './_norms/access-node-contract/index.js';
@@ -87,65 +95,169 @@ export function readConfigFileSetting(
   return parsed.success ? parsed.data.faf.configFile : undefined;
 }
 
-const blockedVerificationResult = (
+const collectSectionCandidates = (
+  section: TFAFSharedConfig
+): readonly string[] => [
+  ...(section.foreignDomains ?? []),
+  ...(section.publicRootNodes ?? []),
+  ...(section.foreignNodes ?? []).flatMap((entry) =>
+    typeof entry === 'string' ? entry : entry.paths
+  ),
+  ...(section.mimeticPathStructures ?? []).flatMap(
+    (structure) => structure.paths
+  ),
+  ...(section.externalDependencies ?? []).flatMap((edge) => [
+    ...edge.from,
+    ...edge.to,
+  ]),
+];
+
+const collectBlockedExternalFiles = (
   baseDirectory: string,
-  configPath: string,
-  loadedFiles: readonly string[],
-  outcomes: readonly TOutcome[]
-): TVerifyProjectResult => {
+  config: TFAFConfig,
+  treeOrigins: readonly string[]
+): readonly string[] => {
+  const rawCandidates = [
+    ...(config.faf.common === undefined
+      ? []
+      : collectSectionCandidates(config.faf.common)),
+    ...Object.values(config.faf.common?.aliases ?? {}),
+    ...config.faf.locals.flatMap((local) => [
+      ...collectSectionCandidates(local),
+      ...(local.horizontalHierarchies ?? []).map((item) => item.path),
+    ]),
+  ];
+  const externalFilesSet = new Set<string>([
+    nodePath.resolve(baseDirectory, 'package.json'),
+    nodePath.resolve(baseDirectory, 'tsconfig.json'),
+  ]);
+  for (const candidate of rawCandidates) {
+    const absolute = nodePath.resolve(baseDirectory, candidate);
+    const isUnderTree = treeOrigins.some(
+      (origin) =>
+        absolute === origin || absolute.startsWith(`${origin}${nodePath.sep}`)
+    );
+    if (!isUnderTree) {
+      externalFilesSet.add(absolute);
+    }
+  }
+  const externalFiles = [...externalFilesSet];
+  externalFiles.sort(compareOrdinal);
+  return externalFiles;
+};
+
+const blockedVerificationResult = (input: {
+  readonly baseDirectory: string;
+  readonly configPath: string;
+  readonly externalFiles: readonly string[];
+  readonly loadedFiles: readonly string[];
+  readonly outcomes: readonly TOutcome[];
+  readonly treeOrigins: readonly string[];
+}): TVerifyProjectResult => {
   const anchored = anchorOutcomes({
-    baseDirectory,
-    configPath,
-    outcomes,
+    baseDirectory: input.baseDirectory,
+    configPath: input.configPath,
+    outcomes: input.outcomes,
   });
   return {
     ...anchored,
-    baseDirectory,
+    baseDirectory: input.baseDirectory,
     collectedModules: false,
-    externalFiles: [],
-    loadedFiles,
-    treeOrigins: [],
+    externalFiles: input.externalFiles,
+    loadedFiles: input.loadedFiles,
+    treeOrigins: input.treeOrigins,
   };
 };
 
 const buildTextOverrides = (
   baseDirectory: string,
+  configRelativePath: string,
   fileOverlays: ReadonlyMap<string, string> | undefined
-): ReadonlyMap<string, string> => {
+): {
+  readonly overlayPaths: readonly string[];
+  readonly textOverrides: ReadonlyMap<string, string>;
+} => {
   const textOverrides = new Map<string, string>();
+  const overlayPaths: string[] = [];
   if (fileOverlays !== undefined) {
     for (const [filePath, text] of fileOverlays) {
       const absolute = nodePath.isAbsolute(filePath)
         ? filePath
         : nodePath.resolve(baseDirectory, filePath);
       const relative = toPosixPath(nodePath.relative(baseDirectory, absolute));
+      if (relative === configRelativePath) {
+        continue;
+      }
+
       textOverrides.set(relative, text);
+      overlayPaths.push(relative);
     }
   }
-  return textOverrides;
+  return { overlayPaths, textOverrides };
 };
 
-const selectOverlayPaths = (
-  textOverrides: ReadonlyMap<string, string>
-): readonly string[] => {
-  const paths: string[] = [];
-  for (const relativePath of textOverrides.keys()) {
-    if (
-      relativePath === '..' ||
-      relativePath.length === 0 ||
-      relativePath.startsWith('../')
-    ) {
-      continue;
-    }
-    if (
-      relativePath !== CONFIG_FILE_NAME &&
-      !nodePath.isAbsolute(relativePath)
-    ) {
-      paths.push(relativePath);
-    }
+const excludeExternalConfigItem = (
+  inventory: TInventory,
+  configRelativePath: string
+): TInventory => {
+  const targetId = inventory.pathToId.get(configRelativePath);
+  if (targetId === undefined) {
+    return inventory;
   }
-  return paths;
+  const targetItem = inventory.items[targetId];
+  if (targetItem?.treeOrigin !== null) {
+    return inventory;
+  }
+  const items = inventory.items
+    .filter((item) => item.id !== targetId)
+    .map((item, index) =>
+      item.id > targetId
+        ? {
+            ...item,
+            id: index,
+            preorderEnd: index,
+            preorderStart: index,
+          }
+        : item
+    );
+  const pathToId = new Map(items.map((item) => [item.path, item.id]));
+  const realPathToId = new Map(items.map((item) => [item.realPath, item.id]));
+  return { items, pathToId, realPathToId };
 };
+
+const EXPORT_ASSIGNMENT_UNSUPPORTED_REASONS = new Set([
+  'CommonJS export assignment (module.exports / exports) is unsupported',
+  'TypeScript export assignment (export =) is unsupported',
+]);
+
+const isExportAssignmentIgnoredForElement = (
+  outcome: TUnverifiedOutcome,
+  inventory: TInventory,
+  taxonomy: TTaxonomyModel
+): boolean => {
+  if (
+    outcome.constraint !== 'unverified/unsupported-syntax' ||
+    !EXPORT_ASSIGNMENT_UNSUPPORTED_REASONS.has(outcome.reason)
+  ) {
+    return false;
+  }
+  if (taxonomy.byPath.get(outcome.element)?.nodeKind === 'foreign-node') {
+    return true;
+  }
+  const itemId = inventory.pathToId.get(outcome.element);
+  const item = itemId === undefined ? undefined : inventory.items[itemId];
+  return item === undefined || item.treeOrigin === null;
+};
+
+const filterModuleUnverifiedOutcomes = (
+  outcomes: readonly TUnverifiedOutcome[],
+  inventory: TInventory,
+  taxonomy: TTaxonomyModel
+): readonly TUnverifiedOutcome[] =>
+  outcomes.filter(
+    (outcome) =>
+      !isExportAssignmentIgnoredForElement(outcome, inventory, taxonomy)
+  );
 
 const collectNormOutcomes = (
   model: TVerificationModel
@@ -183,15 +295,27 @@ export function verifyProject(
     : nodePath.resolve(input.workingDirectory, input.configPath);
   const declarationsResult = resolveDeclarations(configPath);
   if (declarationsResult.kind === 'blocked') {
-    return blockedVerificationResult(
-      declarationsResult.baseDirectory,
-      declarationsResult.configPath,
-      declarationsResult.loadedFiles,
-      declarationsResult.outcomes
-    );
+    return blockedVerificationResult({
+      baseDirectory: declarationsResult.baseDirectory,
+      configPath: declarationsResult.configPath,
+      externalFiles: [],
+      loadedFiles: declarationsResult.loadedFiles,
+      outcomes: declarationsResult.outcomes,
+      treeOrigins: [],
+    });
   }
-  const textOverrides = buildTextOverrides(
+  const treeOrigins = declarationsResult.declarations.trees.map((tree) =>
+    nodePath.resolve(declarationsResult.baseDirectory, tree.originPath)
+  );
+  const configRelativePath = toPosixPath(
+    nodePath.relative(
+      declarationsResult.baseDirectory,
+      declarationsResult.configPath
+    )
+  );
+  const { overlayPaths, textOverrides } = buildTextOverrides(
     declarationsResult.baseDirectory,
+    configRelativePath,
     input.fileOverlays
   );
   const inventoryResult = buildInventory({
@@ -200,15 +324,21 @@ export function verifyProject(
     origins: declarationsResult.declarations.trees.map(
       (tree) => tree.originPath
     ),
-    overlayPaths: selectOverlayPaths(textOverrides),
+    overlayPaths,
   });
   if (!inventoryResult.ok) {
-    return blockedVerificationResult(
-      declarationsResult.baseDirectory,
-      declarationsResult.configPath,
-      declarationsResult.loadedFiles,
-      inventoryResult.outcomes
-    );
+    return blockedVerificationResult({
+      baseDirectory: declarationsResult.baseDirectory,
+      configPath: declarationsResult.configPath,
+      externalFiles: collectBlockedExternalFiles(
+        declarationsResult.baseDirectory,
+        declarationsResult.config,
+        treeOrigins
+      ),
+      loadedFiles: declarationsResult.loadedFiles,
+      outcomes: inventoryResult.outcomes,
+      treeOrigins,
+    });
   }
   const references = validateDeclarationReferences(
     declarationsResult.config,
@@ -216,19 +346,28 @@ export function verifyProject(
     inventoryResult.value.inventory
   );
   if (references.length > 0) {
-    return blockedVerificationResult(
-      declarationsResult.baseDirectory,
-      declarationsResult.configPath,
-      declarationsResult.loadedFiles,
-      [...inventoryResult.value.inventoryOutcomes, ...references]
-    );
+    return blockedVerificationResult({
+      baseDirectory: declarationsResult.baseDirectory,
+      configPath: declarationsResult.configPath,
+      externalFiles: collectBlockedExternalFiles(
+        declarationsResult.baseDirectory,
+        declarationsResult.config,
+        treeOrigins
+      ),
+      loadedFiles: declarationsResult.loadedFiles,
+      outcomes: [...inventoryResult.value.inventoryOutcomes, ...references],
+      treeOrigins,
+    });
   }
   const basis: TProjectBasis = {
     aliases: declarationsResult.aliases,
     baseDirectory: declarationsResult.baseDirectory,
     configPath: declarationsResult.configPath,
     declarations: declarationsResult.declarations,
-    inventory: inventoryResult.value.inventory,
+    inventory: excludeExternalConfigItem(
+      inventoryResult.value.inventory,
+      configRelativePath
+    ),
     inventoryOutcomes: inventoryResult.value.inventoryOutcomes,
     kind: 'ready',
     loadedFiles: declarationsResult.loadedFiles,
@@ -267,14 +406,15 @@ export function verifyProject(
       ...taxonomy.outcomes,
       ...hierarchies.outcomes,
       ...surface.outcomes,
-      ...modules.unverifiedOutcomes,
+      ...filterModuleUnverifiedOutcomes(
+        modules.unverifiedOutcomes,
+        basis.inventory,
+        taxonomy.model
+      ),
       ...graph.outcomes,
       ...collectNormOutcomes(model),
     ],
   });
-  const treeOrigins = basis.declarations.trees.map((tree) =>
-    nodePath.resolve(basis.baseDirectory, tree.originPath)
-  );
   const externalFiles = collectWatchedExternalFiles({
     baseDirectory: basis.baseDirectory,
     inventory: basis.inventory,

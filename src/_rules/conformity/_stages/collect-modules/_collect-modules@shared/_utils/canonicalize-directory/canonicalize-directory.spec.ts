@@ -1,9 +1,12 @@
 import { createFixture } from 'fs-fixture';
 import nodeFs from 'node:fs';
 import nodePath from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { assertInvariant } from '../../../../../_conformity@shared/_utils/assert-invariant/index.js';
 import { canonicalizeDirectory } from './canonicalize-directory.util.js';
+
+const isContinuing = (): boolean => false;
 
 describe('canonicalizeDirectory', () => {
   it('returns the real path of an existing directory', async () => {
@@ -59,5 +62,17 @@ describe('canonicalizeDirectory', () => {
     expect(canonicalizeDirectory('faf-missing-relative-base')).toBe(
       nodePath.resolve('faf-missing-relative-base')
     );
+  });
+
+  it('returns the resolved path when realpathSync throws an error', () => {
+    const spy = vi.spyOn(nodeFs, 'realpathSync').mockImplementationOnce(() => {
+      assertInvariant(isContinuing(), 'Simulated EACCES');
+      return '';
+    });
+    try {
+      expect(canonicalizeDirectory('/tmp')).toBe(nodePath.resolve('/tmp'));
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

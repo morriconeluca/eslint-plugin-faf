@@ -47,6 +47,12 @@ describe('validateForeignPattern', () => {
     expect(validateForeignPattern('/src/*.md')).toBe('absolute-pattern');
   });
 
+  it('returns backslash when pattern contains a backslash', () => {
+    expect(validateForeignPattern(String.raw`docs\*.md`)).toBe('backslash');
+    expect(validateForeignPattern(String.raw`\*.md`)).toBe('backslash');
+    expect(validateForeignPattern(String.raw`a\b`)).toBe('backslash');
+  });
+
   it('returns empty-segment when pattern contains consecutive slashes or trailing slash', () => {
     expect(validateForeignPattern('docs//*.md')).toBe('empty-segment');
     expect(validateForeignPattern('docs/*.md/')).toBe('empty-segment');

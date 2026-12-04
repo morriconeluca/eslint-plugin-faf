@@ -7,8 +7,7 @@ import type {
   TSearchState,
 } from './find-re-entry-paths.type.js';
 
-import { compareOrdinal } from '../../../../_conformity@shared/_utils/compare-ordinal/index.js';
-import { compareSourceLocations } from '../../../../_conformity@shared/_utils/compare-source-locations/index.js';
+import { isBetterRankedPath } from './_utils/is-better-ranked-path/index.js';
 
 export function findReEntryPaths(
   input: TFindReEntryPathsInput
@@ -37,21 +36,21 @@ export function findReEntryPaths(
   };
 
   const drainSearchQueue = (context: TSearchContext): void => {
-    const bestExternalDistance = new Map<string, number>();
-    const bestNonExternalDistance = new Map<string, number>();
+    const bestExternalState = new Map<string, TSearchState>();
+    const bestNonExternalState = new Map<string, TSearchState>();
 
     const isStateDominated = (state: TSearchState): boolean => {
       const bestMap = state.hasExternal
-        ? bestExternalDistance
-        : bestNonExternalDistance;
-      const previousDistance = bestMap.get(state.current);
+        ? bestExternalState
+        : bestNonExternalState;
+      const previousState = bestMap.get(state.current);
       if (
-        previousDistance !== undefined &&
-        previousDistance <= state.distance
+        previousState !== undefined &&
+        !isBetterRankedPath(state, previousState)
       ) {
         return true;
       }
-      bestMap.set(state.current, state.distance);
+      bestMap.set(state.current, state);
       return false;
     };
 
@@ -83,66 +82,14 @@ export function findReEntryPaths(
     const winningCandidates = new Map<string, TCandidatePath>();
     const states: TSearchState[] = [];
 
-    const isBetterCandidate = (
-      candidate: TCandidatePath,
-      existing: TCandidatePath
-    ): boolean => {
-      if (candidate.distance !== existing.distance) {
-        return candidate.distance < existing.distance;
-      }
-      const minLength = Math.min(candidate.chain.length, existing.chain.length);
-      for (let index = 0; index < minLength; index += 1) {
-        const comparison = compareOrdinal(
-          candidate.chain[index] ?? '',
-          existing.chain[index] ?? ''
-        );
-        if (comparison !== 0) {
-          return comparison < 0;
-        }
-      }
-      const positionComparison = compareSourceLocations(
-        candidate.position,
-        existing.position
-      );
-      if (positionComparison !== 0) {
-        return positionComparison < 0;
-      }
-      return candidate.importIndex === existing.importIndex
-        ? compareOrdinal(candidate.specifier, existing.specifier) < 0
-        : candidate.importIndex < existing.importIndex;
-    };
-
     const recordCandidate = (
       destinationPath: string,
       candidate: TCandidatePath
     ): void => {
       const existing = winningCandidates.get(destinationPath);
-      if (existing === undefined || isBetterCandidate(candidate, existing)) {
+      if (existing === undefined || isBetterRankedPath(candidate, existing)) {
         winningCandidates.set(destinationPath, candidate);
       }
-    };
-
-    const isBetterState = (
-      candidate: TSearchState,
-      incumbent: TSearchState
-    ): boolean => {
-      if (candidate.distance !== incumbent.distance) {
-        return candidate.distance < incumbent.distance;
-      }
-      const minLength = Math.min(
-        candidate.chain.length,
-        incumbent.chain.length
-      );
-      for (let index = 0; index < minLength; index += 1) {
-        const comparison = compareOrdinal(
-          candidate.chain[index] ?? '',
-          incumbent.chain[index] ?? ''
-        );
-        if (comparison !== 0) {
-          return comparison < 0;
-        }
-      }
-      return false;
     };
 
     const queue: TPriorityQueue = {
@@ -154,7 +101,7 @@ export function findReEntryPaths(
           if (
             current !== undefined &&
             best !== undefined &&
-            isBetterState(current, best)
+            isBetterRankedPath(current, best)
           ) {
             bestIndex = index;
           }

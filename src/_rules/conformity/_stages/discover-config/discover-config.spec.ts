@@ -1,4 +1,5 @@
 import { createFixture } from 'fs-fixture';
+import nodeFs from 'node:fs';
 import nodePath from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -199,6 +200,46 @@ describe('discoverConfig', () => {
         expect(result.value.configDirectory).toBe(
           nodePath.join(fixture.path, 'parent')
         );
+      }
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('returns an unverified outcome instead of throwing when stat encounters a symlink loop', async () => {
+    const fixture = await createFixture({
+      'nested/sub': {},
+    });
+
+    try {
+      const loopA = nodePath.join(fixture.path, 'faf.config.ts');
+      const loopB = nodePath.join(fixture.path, 'loop-b.ts');
+      nodeFs.symlinkSync(loopB, loopA);
+      nodeFs.symlinkSync(loopA, loopB);
+
+      const explicitResult = discoverConfig({
+        configFile: 'faf.config.ts',
+        workingDirectory: fixture.path,
+      });
+      expect(explicitResult.ok).toBe(false);
+      if (!explicitResult.ok) {
+        expect(explicitResult.outcomes[0]?.family).toBe('unverified');
+        expect(explicitResult.outcomes[0]?.constraint).toBe(
+          'unverified/unreadable-entry'
+        );
+        expect(explicitResult.outcomes[0]?.element).toBe(loopA);
+      }
+
+      const upwardResult = discoverConfig({
+        workingDirectory: fixture.path,
+      });
+      expect(upwardResult.ok).toBe(false);
+      if (!upwardResult.ok) {
+        expect(upwardResult.outcomes[0]?.family).toBe('unverified');
+        expect(upwardResult.outcomes[0]?.constraint).toBe(
+          'unverified/unreadable-entry'
+        );
+        expect(upwardResult.outcomes[0]?.element).toBe(loopA);
       }
     } finally {
       await fixture.rm();

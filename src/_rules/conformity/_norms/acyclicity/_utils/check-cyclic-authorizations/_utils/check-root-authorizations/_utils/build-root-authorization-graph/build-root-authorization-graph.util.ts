@@ -4,83 +4,76 @@ import type {
 } from '../../../../../../../../_conformity@shared/_types/verification-model.type.js';
 import type { TRootAuthorizationGraph } from './build-root-authorization-graph.type.js';
 
-import { compareOrdinal } from '../../../../../../../../_conformity@shared/_utils/compare-ordinal/index.js';
+import { collectRootNodes } from './_utils/collect-root-nodes/index.js';
 
 export function buildRootAuthorizationGraph(
   trees: readonly TEffectiveTree[]
 ): TRootAuthorizationGraph {
-  const allRootFragments: TEffectiveRootFragment[] = [];
-  const queue = trees.flatMap((tree) => tree.rootFragments);
-  let current = queue.shift();
-  while (current !== undefined) {
-    allRootFragments.push(current);
-    for (const subFragment of current.subRootFragments) {
-      queue.push(subFragment);
-    }
-    current = queue.shift();
-  }
-
-  const rawPaths = [
-    ...new Set(allRootFragments.map((rootFragment) => rootFragment.path)),
-  ];
-  const sortedPaths = [...rawPaths];
-  sortedPaths.sort(compareOrdinal);
-  const fragmentCount = sortedPaths.length;
-
-  const pathToIndex = new Map<string, number>();
-  const adjacency: number[][] = [];
-  const rowByPath = new Map<string, number[]>();
-  for (const [index, fragmentPath] of sortedPaths.entries()) {
-    pathToIndex.set(fragmentPath, index);
-    const row: number[] = [];
-    adjacency.push(row);
-    rowByPath.set(fragmentPath, row);
-  }
-
-  const nodeToFragmentPath = new Map<string, string>();
-  for (const rootFragment of allRootFragments) {
-    for (const rootNode of rootFragment.rootNodes) {
-      const fullPath = `${rootFragment.path}/${rootNode.name}`;
-      nodeToFragmentPath.set(fullPath, rootFragment.path);
-    }
-  }
-
+  const {
+    allRootFragments,
+    fragmentPaths,
+    nodePaths,
+    nodeToFragmentPath,
+    nodeToIndex,
+  } = collectRootNodes(trees);
+  const nodeCount = nodePaths.length;
+  const adjacency: number[][] = Array.from({ length: nodeCount }, () => []);
   const seenEdges = new Set<string>();
-  const registerFragmentPairs = (
-    rootFragment: TEffectiveRootFragment
-  ): void => {
-    const sourceIndex = pathToIndex.get(rootFragment.path);
-    const sourceRow = rowByPath.get(rootFragment.path);
-    if (sourceIndex === undefined || sourceRow === undefined) {
+
+  const addEdge = (sourcePath: string, targetPath: string): void => {
+    const sourceIndex = nodeToIndex.get(sourcePath);
+    const targetIndex = nodeToIndex.get(targetPath);
+    if (sourceIndex === undefined || targetIndex === undefined) {
       return;
     }
-    for (const pair of rootFragment.dependencyPairs) {
-      const targetFragmentPath = nodeToFragmentPath.get(pair.to);
-      const targetIndex =
-        targetFragmentPath === undefined
-          ? undefined
-          : pathToIndex.get(targetFragmentPath);
-      if (
-        targetIndex === undefined ||
-        sourceIndex === targetIndex ||
-        seenEdges.has(`${sourceIndex}\0${targetIndex}`)
-      ) {
-        continue;
+    const edgeKey = `${sourceIndex}\0${targetIndex}`;
+    if (seenEdges.has(edgeKey)) {
+      return;
+    }
+
+    seenEdges.add(edgeKey);
+    adjacency[sourceIndex]?.push(targetIndex);
+  };
+
+  const registerRankEdges = (rootFragment: TEffectiveRootFragment): void => {
+    const prefix = rootFragment.path === '.' ? '' : `${rootFragment.path}/`;
+    for (const sourceNode of rootFragment.rootNodes) {
+      for (const targetNode of rootFragment.rootNodes) {
+        if (sourceNode.rank > targetNode.rank) {
+          addEdge(`${prefix}${sourceNode.name}`, `${prefix}${targetNode.name}`);
+        }
       }
-      seenEdges.add(`${sourceIndex}\0${targetIndex}`);
-      sourceRow.push(targetIndex);
+    }
+  };
+
+  const registerPairEdges = (rootFragment: TEffectiveRootFragment): void => {
+    for (const pair of rootFragment.dependencyPairs) {
+      const fromPath = pair.from.startsWith('./')
+        ? pair.from.slice(2)
+        : pair.from;
+      const toPath = pair.to.startsWith('./') ? pair.to.slice(2) : pair.to;
+      if (nodeToFragmentPath.get(fromPath) !== nodeToFragmentPath.get(toPath)) {
+        addEdge(fromPath, toPath);
+      }
     }
   };
 
   for (const rootFragment of allRootFragments) {
-    registerFragmentPairs(rootFragment);
+    registerRankEdges(rootFragment);
+    registerPairEdges(rootFragment);
+  }
+
+  for (const row of adjacency) {
+    row.sort((left, right) => left - right);
   }
 
   return {
     adjacency,
     allRootFragments,
-    fragmentCount,
-    fragmentPaths: sortedPaths,
+    fragmentCount: fragmentPaths.length,
+    fragmentPaths,
+    nodeCount,
+    nodePaths,
     nodeToFragmentPath,
   };
 }

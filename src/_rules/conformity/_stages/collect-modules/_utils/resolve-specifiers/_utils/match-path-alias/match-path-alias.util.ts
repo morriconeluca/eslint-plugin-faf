@@ -11,8 +11,11 @@ export function matchPathAlias(
   let bestMatch: null | TCandidateMatch = null;
 
   for (const alias of aliases) {
-    const isExactMatch = specifier === alias.prefix;
-    const isPrefixMatch = specifier.startsWith(`${alias.prefix}/`);
+    const isExactAllowed = alias.hasWildcard !== true;
+    const isPrefixAllowed = alias.hasWildcard !== false;
+    const isExactMatch = isExactAllowed && specifier === alias.prefix;
+    const isPrefixMatch =
+      isPrefixAllowed && specifier.startsWith(`${alias.prefix}/`);
 
     if (!isExactMatch && !isPrefixMatch) {
       continue;

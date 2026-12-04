@@ -52,11 +52,23 @@ describe('hasMatchingWatchedFiles', () => {
     }
   });
 
-  it('matches absent files when expected mtime and size are -1', () => {
+  it('matches absent files when expected mtime and size are -1 and handles ELOOP safely', async () => {
     const missing = nodePath.resolve('/path/to/missing.ts');
     const expected = new Map([
       [missing, { mtimeMs: -1, path: missing, size: -1 }],
     ]);
     expect(hasMatchingWatchedFiles(expected, [missing])).toBe(true);
+
+    const fixture = await createFixture({});
+    try {
+      const loopLink = nodePath.join(fixture.path, 'loop');
+      nodeFs.symlinkSync(loopLink, loopLink);
+      const expectedLoop = new Map([
+        [loopLink, { mtimeMs: -1, path: loopLink, size: -1 }],
+      ]);
+      expect(hasMatchingWatchedFiles(expectedLoop, [loopLink])).toBe(true);
+    } finally {
+      await fixture.rm();
+    }
   });
 });

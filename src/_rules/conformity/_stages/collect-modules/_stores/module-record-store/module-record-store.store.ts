@@ -12,13 +12,30 @@ import type {
 import { toPosixPath } from '../../../../../../_src@shared/_utils/to-posix-path/index.js';
 import { readModuleRecordCache } from './_utils/read-module-record-cache/index.js';
 import { writeModuleRecordCache } from './_utils/write-module-record-cache/index.js';
-import { MODULE_RECORD_CACHE_SCHEMA_VERSION } from './module-record-store.constant.js';
+import {
+  MAX_IN_MEMORY_CACHE_ENTRIES,
+  MODULE_RECORD_CACHE_SCHEMA_VERSION,
+} from './module-record-store.constant.js';
 
 export const moduleRecordStore: TModuleRecordStore = (() => {
   const inMemoryCache = new Map<string, TModuleRecord>();
   const persistentCache = new Map<string, TModuleRecord>();
   const usedSinceLoad = new Map<string, TModuleRecord>();
   let activeBaseDirectory: null | string = null;
+  let activePackageVersion: null | string = null;
+
+  const setInMemoryEntry = (key: string, record: TModuleRecord): void => {
+    if (
+      !inMemoryCache.has(key) &&
+      inMemoryCache.size >= MAX_IN_MEMORY_CACHE_ENTRIES
+    ) {
+      const oldestKey = inMemoryCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        inMemoryCache.delete(oldestKey);
+      }
+    }
+    inMemoryCache.set(key, record);
+  };
 
   const calculateContentKey = (
     path: string,
@@ -39,6 +56,7 @@ export const moduleRecordStore: TModuleRecordStore = (() => {
     persistentCache.clear();
     usedSinceLoad.clear();
     activeBaseDirectory = null;
+    activePackageVersion = null;
   };
 
   const getAllEntries = (): ReadonlyMap<string, TModuleRecord> =>
@@ -55,9 +73,13 @@ export const moduleRecordStore: TModuleRecordStore = (() => {
   };
 
   const loadCache = (baseDirectory: string, packageVersion: string): void => {
-    if (activeBaseDirectory !== baseDirectory) {
+    if (
+      activeBaseDirectory !== baseDirectory ||
+      activePackageVersion !== packageVersion
+    ) {
       inMemoryCache.clear();
       activeBaseDirectory = baseDirectory;
+      activePackageVersion = packageVersion;
     }
     setPersistentEntries(
       readModuleRecordCache({
@@ -99,13 +121,13 @@ export const moduleRecordStore: TModuleRecordStore = (() => {
 
       const persistentMatch = persistentCache.get(key);
       if (persistentMatch !== undefined) {
-        inMemoryCache.set(key, persistentMatch);
+        setInMemoryEntry(key, persistentMatch);
         usedSinceLoad.set(key, persistentMatch);
         return persistentMatch;
       }
 
       const freshRecord = producer(path, text);
-      inMemoryCache.set(key, freshRecord);
+      setInMemoryEntry(key, freshRecord);
       usedSinceLoad.set(key, freshRecord);
       return freshRecord;
     };

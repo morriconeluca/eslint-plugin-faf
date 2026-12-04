@@ -1,7 +1,33 @@
 import type {
   TInventoryItem,
   TTaxonomyModel,
+  TVerificationModel,
 } from '../../_conformity@shared/_types/verification-model.type.js';
+
+export function collectValidMimeticParentPaths(
+  model: TVerificationModel
+): ReadonlySet<string> {
+  const validPaths = new Set<string>();
+
+  for (const tree of model.basis.declarations.trees) {
+    const candidatePaths = tree.mimeticPathStructures.flatMap(
+      (structure) => structure.paths
+    );
+    for (const path of candidatePaths) {
+      const classification = model.taxonomy.byPath.get(path);
+      const categoryName = path.slice(path.lastIndexOf('/') + 1);
+      const role = tree.catalog.categoryToRole.get(categoryName);
+      if (
+        classification?.domainKind === 'category' &&
+        role?.form === 'fragments'
+      ) {
+        validPaths.add(path);
+      }
+    }
+  }
+
+  return validPaths;
+}
 
 export function groupChildrenByParentId(
   items: readonly TInventoryItem[]

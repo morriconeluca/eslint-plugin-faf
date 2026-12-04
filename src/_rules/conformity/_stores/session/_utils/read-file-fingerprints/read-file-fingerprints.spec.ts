@@ -1,4 +1,5 @@
 import { createFixture } from 'fs-fixture';
+import nodeFs from 'node:fs';
 import nodePath from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -16,18 +17,19 @@ describe('readFileFingerprints', () => {
       const fingerprints = readFileFingerprints({
         watchedFiles: [filePath, missingPath],
       });
-      expect(fingerprints.get(filePath)?.size).toBeGreaterThan(0);
-      expect(fingerprints.get(missingPath)).toEqual({
+      expect(fingerprints.watchedFiles.get(filePath)?.size).toBeGreaterThan(0);
+      expect(fingerprints.watchedFiles.get(missingPath)).toEqual({
         mtimeMs: -1,
         path: missingPath,
         size: -1,
       });
+      expect(fingerprints.treeOrigins.size).toBe(0);
     } finally {
       await fixture.rm();
     }
   });
 
-  it('records tree origin directory and all contained files recursively', async () => {
+  it('records tree origin directory and all contained files recursively separately from watchedFiles', async () => {
     const fixture = await createFixture({
       'src/_utils/widget/index.ts': 'export const widget = 1;\n',
     });
@@ -40,9 +42,14 @@ describe('readFileFingerprints', () => {
       );
       const fingerprints = readFileFingerprints({
         treeOrigins: [srcDirectory],
+        watchedFiles: [nodePath.join(srcDirectory, 'package.json')],
       });
-      expect(fingerprints.get(srcDirectory)?.mtimeMs).toBeGreaterThan(0);
-      expect(fingerprints.get(childFile)?.size).toBeGreaterThan(0);
+      const originEntry = fingerprints.treeOrigins.get(srcDirectory);
+      expect(originEntry?.origin.mtimeMs).toBeGreaterThan(0);
+      expect(originEntry?.entries.get(childFile)?.size).toBeGreaterThan(0);
+      expect(
+        originEntry?.entries.has(nodePath.join(srcDirectory, 'package.json'))
+      ).toBe(false);
     } finally {
       await fixture.rm();
     }
@@ -53,14 +60,17 @@ describe('readFileFingerprints', () => {
     const fingerprints = readFileFingerprints({
       treeOrigins: [missingDirectory],
     });
-    expect(fingerprints.get(missingDirectory)).toEqual({
-      mtimeMs: -1,
-      path: missingDirectory,
-      size: -1,
+    expect(fingerprints.treeOrigins.get(missingDirectory)).toEqual({
+      entries: new Map(),
+      origin: {
+        mtimeMs: -1,
+        path: missingDirectory,
+        size: -1,
+      },
     });
   });
 
-  it('skips unreadable dirents inside a tree origin', async () => {
+  it('records broken symlinks inside a tree origin using lstat and handles ELOOP safely', async () => {
     const fixture = await createFixture({
       'src/real.ts': 'export const real = 1;\n',
     });
@@ -69,21 +79,40 @@ describe('readFileFingerprints', () => {
       const srcDirectory = nodePath.join(fixture.path, 'src');
       const brokenLink = nodePath.join(srcDirectory, 'broken-link.ts');
       const realPath = nodePath.join(srcDirectory, 'real.ts');
-      const nodeFs = await import('node:fs');
       nodeFs.symlinkSync('missing-target.ts', brokenLink);
 
+      const loopLink = nodePath.join(fixture.path, 'loop');
+      nodeFs.symlinkSync(loopLink, loopLink);
+      const loopChild = nodePath.join(loopLink, 'child.ts');
+
       const fingerprints = readFileFingerprints({
-        treeOrigins: [srcDirectory],
+        treeOrigins: [srcDirectory, loopChild],
+        watchedFiles: [loopLink],
       });
-      expect(fingerprints.get(realPath)?.size).toBeGreaterThan(0);
-      expect(fingerprints.has(brokenLink)).toBe(false);
+      const originEntry = fingerprints.treeOrigins.get(srcDirectory);
+      expect(originEntry?.entries.get(realPath)?.size).toBeGreaterThan(0);
+      expect(originEntry?.entries.get(brokenLink)?.mtimeMs).toBeGreaterThan(0);
+      expect(fingerprints.watchedFiles.get(loopLink)).toEqual({
+        mtimeMs: -1,
+        path: loopLink,
+        size: -1,
+      });
+      expect(fingerprints.treeOrigins.get(loopChild)).toEqual({
+        entries: new Map(),
+        origin: {
+          mtimeMs: -1,
+          path: loopChild,
+          size: -1,
+        },
+      });
     } finally {
       await fixture.rm();
     }
   });
 
-  it('returns an empty map when input has no watched files or tree origins', () => {
+  it('returns empty maps when input has no watched files or tree origins', () => {
     const fingerprints = readFileFingerprints({});
-    expect(fingerprints.size).toBe(0);
+    expect(fingerprints.watchedFiles.size).toBe(0);
+    expect(fingerprints.treeOrigins.size).toBe(0);
   });
 });

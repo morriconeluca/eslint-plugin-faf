@@ -19,17 +19,25 @@ export function isViolatingMasterSymbol(
     return false;
   }
 
-  if (record.symbols.length !== 1) {
+  const [masterSymbol] = record.symbols;
+  if (
+    masterSymbol === undefined ||
+    record.language !== 'script' ||
+    record.symbols.length !== 1
+  ) {
     return true;
   }
 
-  const masterSymbolName = record.symbols[0]?.name;
+  const isValueMaster = masterSymbol.space === 'value';
 
-  return record.exports.every(
-    (moduleExport) =>
-      moduleExport.origin.type !== 'local-symbol' ||
-      moduleExport.origin.symbolName !== masterSymbolName
-  );
+  return !record.exports.some((moduleExport) => {
+    const isMatchingLocalSymbol =
+      moduleExport.origin.type === 'local-symbol' &&
+      moduleExport.origin.symbolName === masterSymbol.name;
+    return (
+      isMatchingLocalSymbol && (!isValueMaster || !moduleExport.isTypeOnly)
+    );
+  });
 }
 
 export function isViolatingSymbolUniqueness(

@@ -10,7 +10,7 @@ export type TClassifyWorkerOutcomeInput = {
   /**
    * Parsed package.json object if present in the configuration directory.
    */
-  readonly packageJson?: Record<string, unknown>;
+  readonly packageJson?: Readonly<Record<string, unknown>>;
 
   /**
    * Raw payload message received from the worker thread MessageChannel.

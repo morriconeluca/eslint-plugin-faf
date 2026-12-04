@@ -7,20 +7,22 @@ import type { TProcessDirentResult } from './process-dirent.type.js';
 import { createOutcome } from '../../../../../../../../../../_src@shared/_utils/create-outcome/index.js';
 import { toPosixPath } from '../../../../../../../../../../_src@shared/_utils/to-posix-path/index.js';
 import { assertInvariant } from '../../../../../../../../_conformity@shared/_utils/assert-invariant/index.js';
-import { toRelativeRealPath } from '../../_scan-tree-origin@shared/_utils/to-relative-real-path/index.js';
+import { toRelativeRealPath } from '../../../../../../_build-inventory@shared/_utils/to-relative-real-path/index.js';
 
 export function processDirent(
   dirent: fs.Dirent,
   currentDirectoryAbsolute: string,
-  resolvedBase: string
+  resolvedBase: string,
+  canonicalBase?: string
 ): TProcessDirentResult {
   const itemAbsolute = path.join(currentDirectoryAbsolute, dirent.name);
   const itemRelative = toPosixPath(path.relative(resolvedBase, itemAbsolute));
 
   if (dirent.isSymbolicLink()) {
     try {
+      const baseForRealPath = canonicalBase ?? fs.realpathSync(resolvedBase);
       const rawReal = fs.realpathSync(itemAbsolute);
-      const realPath = toRelativeRealPath(rawReal, resolvedBase);
+      const realPath = toRelativeRealPath(rawReal, baseForRealPath);
       const targetStat = fs.statSync(rawReal);
       let kind: TEntryKind = 'file';
       if (targetStat.isDirectory()) {

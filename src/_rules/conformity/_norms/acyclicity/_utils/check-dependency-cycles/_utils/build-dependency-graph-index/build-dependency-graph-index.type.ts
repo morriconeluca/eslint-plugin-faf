@@ -25,11 +25,6 @@ export type TDependencyGraphIndex = {
   readonly nodeCount: number;
 
   /**
-   * Reverse adjacency list mapping vertex index to source vertex indices.
-   */
-  readonly revAdjacency: readonly (readonly number[])[];
-
-  /**
    * Set of vertex indices that have direct self-loop edges.
    */
   readonly selfLoopSet: ReadonlySet<number>;

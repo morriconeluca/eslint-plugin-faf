@@ -922,7 +922,7 @@ describe('verifyFractalBranchUnidirectionality', () => {
     expect(compareBranchOutcomes(baseOutcome, { ...baseOutcome })).toBe(0);
   });
 
-  it('ignores foreign nodes, access nodes, unclassified nodes, invalid parents, and non-file destinations', () => {
+  it('checks access nodes inside a Fractal Branch while ignoring foreign nodes, unclassified nodes, invalid parents, and non-file destinations', () => {
     const entries: TModelEntry[] = [
       ...branchTreeEntries,
       {
@@ -1015,7 +1015,13 @@ describe('verifyFractalBranchUnidirectionality', () => {
         vertexCount: model.graph.vertexCount + 1,
       },
     };
-    expect(verifyFractalBranchUnidirectionality(danglingModel)).toEqual([]);
+    expect(verifyFractalBranchUnidirectionality(danglingModel)).toEqual([
+      expect.objectContaining({
+        constraint: 'dependency/fractal-branch-unidirectionality',
+        from: 'src/_src@shared/_types/index.ts',
+        to: 'src/main.ts',
+      }),
+    ]);
     expect(
       collectBranchCandidateSources(
         danglingModel.graph,
@@ -1301,6 +1307,126 @@ describe('verifyFractalBranchUnidirectionality', () => {
         from: nestedBranchSource,
         to: parentFragmentAccess,
       }),
+    ]);
+  });
+
+  it('ignores intermediate foreign-node vertices, detects nested-to-outer branch returns, and reports parallel direct imports', () => {
+    const entries: readonly TModelEntry[] = [
+      ...branchTreeEntries,
+      {
+        depth: 3,
+        id: 16,
+        kind: 'file',
+        nodeKind: 'foreign-node',
+        parentId: 7,
+        path: 'src/_src@shared/_types/foreign.ts',
+        preorderEnd: 8,
+        preorderStart: 8,
+      },
+      {
+        depth: 4,
+        domainKind: 'fractal-branch',
+        id: 17,
+        kind: 'directory',
+        parentId: 7,
+        path: 'src/_src@shared/_types/_types@shared',
+        preorderEnd: 8,
+        preorderStart: 8,
+      },
+      {
+        depth: 5,
+        domainKind: 'category',
+        id: 18,
+        kind: 'directory',
+        parentId: 17,
+        path: 'src/_src@shared/_types/_types@shared/_types',
+        preorderEnd: 8,
+        preorderStart: 8,
+      },
+      {
+        depth: 6,
+        id: 19,
+        kind: 'file',
+        nodeKind: 'category-node',
+        parentId: 18,
+        path: 'src/_src@shared/_types/_types@shared/_types/nested.type.ts',
+        preorderEnd: 8,
+        preorderStart: 8,
+      },
+    ];
+
+    const foreignEdgeModel = buildTestModel(entries, [
+      createEdge(
+        'src/_src@shared/_types/start.type.ts',
+        'src/_src@shared/_types/foreign.ts',
+        './foreign.js'
+      ),
+      createEdge(
+        'src/_src@shared/_types/foreign.ts',
+        'src/main.ts',
+        '../../main.js'
+      ),
+    ]);
+    expect(verifyFractalBranchUnidirectionality(foreignEdgeModel)).toEqual([]);
+
+    const parallelAndOuterModel = buildTestModel(entries, [
+      {
+        ...createEdge(
+          'src/_src@shared/_types/start.type.ts',
+          'src/main.ts',
+          '../../main.js'
+        ),
+        importIndex: 0,
+        position: { column: 1, line: 1 },
+      },
+      {
+        ...createEdge(
+          'src/_src@shared/_types/start.type.ts',
+          'src/main.ts',
+          '../../main.js'
+        ),
+        importIndex: 1,
+        isTypeOnly: true,
+        position: { column: 1, line: 2 },
+        syntaxKind: 'type-only-import',
+      },
+      createEdge(
+        'src/_src@shared/_types/_types@shared/_types/nested.type.ts',
+        'src/_src@shared/_types/start.type.ts',
+        '../../start.type.js'
+      ),
+    ]);
+
+    const outcomes = verifyFractalBranchUnidirectionality(
+      parallelAndOuterModel
+    );
+    expect(outcomes).toHaveLength(4);
+    expect(outcomes).toMatchObject([
+      {
+        from: 'src/_src@shared/_types/_types@shared/_types/nested.type.ts',
+        importIndex: 0,
+        to: 'src/_src@shared/_types/start.type.ts',
+      },
+      {
+        chain: [
+          'src/_src@shared/_types/_types@shared/_types/nested.type.ts',
+          'src/_src@shared/_types/start.type.ts',
+          'src/main.ts',
+        ],
+        from: 'src/_src@shared/_types/_types@shared/_types/nested.type.ts',
+        importIndex: 0,
+        to: 'src/main.ts',
+      },
+      {
+        from: 'src/_src@shared/_types/start.type.ts',
+        importIndex: 0,
+        to: 'src/main.ts',
+      },
+      {
+        from: 'src/_src@shared/_types/start.type.ts',
+        importIndex: 1,
+        to: 'src/main.ts',
+      },
     ]);
   });
 });

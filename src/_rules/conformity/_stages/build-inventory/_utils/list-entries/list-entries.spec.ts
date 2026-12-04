@@ -12,7 +12,7 @@ describe('listEntries', () => {
     const result = listEntries('/some/path', []);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.value).toEqual([]);
+      expect(result.value).toEqual({ entries: [], outcomes: [] });
     }
   });
 
@@ -29,13 +29,13 @@ describe('listEntries', () => {
         return;
       }
 
-      const paths = result.value.map((entry) => entry.path);
+      const paths = result.value.entries.map((entry) => entry.path);
       expect(paths).toContain('src');
       expect(paths).toContain('src/components');
       expect(paths).toContain('src/components/button.tsx');
       expect(paths).toContain('src/main.ts');
 
-      const mainEntry = result.value.find(
+      const mainEntry = result.value.entries.find(
         (entry) => entry.path === 'src/main.ts'
       );
       expect(mainEntry?.kind).toBe('file');
@@ -107,13 +107,13 @@ describe('listEntries', () => {
         return;
       }
 
-      const symlinkEntry = result.value.find(
+      const symlinkEntry = result.value.entries.find(
         (entry) => entry.path === 'src/linked-folder'
       );
       expect(symlinkEntry?.isSymlink).toBe(true);
       expect(symlinkEntry?.kind).toBe('directory');
 
-      const paths = result.value.map((entry) => entry.path);
+      const paths = result.value.entries.map((entry) => entry.path);
       expect(paths).not.toContain('src/linked-folder/secret.ts');
     } finally {
       await fixture.rm();
@@ -138,7 +138,7 @@ describe('listEntries', () => {
         return;
       }
 
-      const symlinkEntry = result.value.find(
+      const symlinkEntry = result.value.entries.find(
         (entry) => entry.path === 'src/symlink.ts'
       );
       expect(symlinkEntry?.isSymlink).toBe(true);
@@ -175,7 +175,7 @@ describe('listEntries', () => {
         return;
       }
 
-      const symlinkEntry = result.value.find(
+      const symlinkEntry = result.value.entries.find(
         (entry) => entry.path === 'src/external-link.ts'
       );
       expect(symlinkEntry?.isSymlink).toBe(true);
@@ -188,7 +188,7 @@ describe('listEntries', () => {
     }
   });
 
-  it('returns unverified outcome when inspecting a broken symlink', async () => {
+  it('keeps ok true with entry-level unverified outcome when inspecting a broken symlink', async () => {
     const fixture = await createFixture({
       'src/file.ts': 'export const file = 1;',
     });
@@ -201,13 +201,17 @@ describe('listEntries', () => {
       );
 
       const result = listEntries(fixture.path, ['src']);
-      expect(result.ok).toBe(false);
-      if (result.ok) {
+      expect(result.ok).toBe(true);
+      if (!result.ok) {
         return;
       }
 
-      expect(result.outcomes).toHaveLength(1);
-      const outcome = result.outcomes[0];
+      expect(result.value.entries.map((entry) => entry.path)).toEqual([
+        'src',
+        'src/file.ts',
+      ]);
+      expect(result.value.outcomes).toHaveLength(1);
+      const outcome = result.value.outcomes[0];
       expect(outcome?.family).toBe('unverified');
       expect(outcome?.constraint).toBe('unverified/unreadable-entry');
       expect(outcome?.element).toBe('src/broken.ts');
@@ -229,7 +233,7 @@ describe('listEntries', () => {
         return;
       }
 
-      const paths = result.value.map((entry) => entry.path);
+      const paths = result.value.entries.map((entry) => entry.path);
       expect(paths).toContain('apps');
       expect(paths).toContain('apps/app.ts');
       expect(paths).toContain('libs');

@@ -303,4 +303,39 @@ describe('filterByTreeContainment', () => {
     expect(forward.treeDependencyPairs).toEqual(expectedTreePairs);
     expect(backward).toEqual(forward);
   });
+
+  it('filters local declarations by tree containment when a single local declares multiple origins', () => {
+    const localConfig = {
+      externalDependencies: [
+        { from: ['app/ext.ts', 'lib/ext.ts'], to: ['shared/out.ts'] },
+      ],
+      foreignDomains: ['app/_legacy', 'lib/_legacy'],
+      foreignNodes: [
+        'app/a.md',
+        'lib/b.md',
+        { paths: ['app', 'lib'], patterns: ['*.md'] },
+      ],
+      mimeticPathStructures: [{ paths: ['app/_apis', 'lib/_apis'] }],
+      publicRootNodes: ['app/main.ts', 'lib/main.ts'],
+      rootLayers: ['app', 'lib'],
+      treeDependencies: [{ from: ['app', 'lib'], to: ['shared'] }],
+    } as const;
+
+    const appResult = filterByTreeContainment('app', undefined, localConfig);
+    expect(appResult.foreignDomains).toEqual(['app/_legacy']);
+    expect(appResult.foreignNodes).toEqual({
+      families: [{ paths: ['app'], patterns: ['*.md'] }],
+      individualPaths: ['app/a.md'],
+    });
+    expect(appResult.mimeticPathStructures).toEqual([
+      { actions: null, paths: ['app/_apis'] },
+    ]);
+    expect(appResult.publicRootNodes).toEqual(['app/main.ts']);
+    expect(appResult.externalDependencyPairs).toEqual([
+      { from: 'app/ext.ts', to: 'shared/out.ts' },
+    ]);
+    expect(appResult.treeDependencyPairs).toEqual([
+      { from: 'app', to: 'shared' },
+    ]);
+  });
 });

@@ -2,6 +2,10 @@ import nodeFs from 'node:fs';
 import nodePath from 'node:path';
 
 import type {
+  TConfigOutcome,
+  TResult,
+} from '../../../../../../../_src@shared/_utils/create-outcome/index.js';
+import type {
   TPackageJsonData,
   TReadPackageJsonInput,
   TReadPackageJsonResult,
@@ -13,13 +17,69 @@ import { packageJsonObjectSchema } from './read-package-json.schema.js';
 export function readPackageJson(
   input: TReadPackageJsonInput
 ): TReadPackageJsonResult {
-  const packagePath = nodePath.join(
-    nodePath.resolve(input.directory),
-    'package.json'
-  );
+  const invalidPackageJson = 'configuration/invalid-package-json';
 
-  const stats = nodeFs.statSync(packagePath, { throwIfNoEntry: false });
-  if (stats === undefined) {
+  type TCandidateStatus =
+    | { readonly kind: 'error'; readonly outcome: TConfigOutcome }
+    | { readonly kind: 'file'; readonly path: string }
+    | { readonly kind: 'missing' };
+
+  const inspectPackageCandidate = (candidatePath: string): TCandidateStatus => {
+    try {
+      const stats = nodeFs.statSync(candidatePath, { throwIfNoEntry: false });
+      if (stats === undefined) {
+        return { kind: 'missing' };
+      }
+      if (!stats.isFile()) {
+        return {
+          kind: 'error',
+          outcome: createOutcome.configuration(invalidPackageJson, {
+            detail: `package.json at ${candidatePath} is not a regular file`,
+            element: candidatePath,
+            propertyPath: '',
+          }),
+        };
+      }
+      return { kind: 'file', path: candidatePath };
+    } catch (error: unknown) {
+      return {
+        kind: 'error',
+        outcome: createOutcome.configuration(invalidPackageJson, {
+          detail: `Failed to inspect package.json at ${candidatePath}: ${String(error)}`,
+          element: candidatePath,
+          propertyPath: '',
+        }),
+      };
+    }
+  };
+
+  const findNearestPackageJson = (
+    startDirectory: string
+  ): TResult<null | string> => {
+    let currentDirectory = nodePath.resolve(startDirectory);
+    for (;;) {
+      const status = inspectPackageCandidate(
+        nodePath.join(currentDirectory, 'package.json')
+      );
+      if (status.kind === 'error') {
+        return { ok: false, outcomes: [status.outcome] };
+      }
+      if (status.kind === 'file') {
+        return { ok: true, value: status.path };
+      }
+      const parentDirectory = nodePath.dirname(currentDirectory);
+      if (parentDirectory === currentDirectory) {
+        return { ok: true, value: null };
+      }
+      currentDirectory = parentDirectory;
+    }
+  };
+
+  const nearest = findNearestPackageJson(input.directory);
+  if (!nearest.ok) {
+    return nearest;
+  }
+  if (nearest.value === null) {
     return {
       ok: true,
       value: {
@@ -28,21 +88,7 @@ export function readPackageJson(
     };
   }
 
-  const invalidPackageJson = 'configuration/invalid-package-json';
-
-  if (!stats.isFile()) {
-    return {
-      ok: false,
-      outcomes: [
-        createOutcome.configuration(invalidPackageJson, {
-          detail: `package.json at ${packagePath} is not a regular file`,
-          element: packagePath,
-          propertyPath: '',
-        }),
-      ],
-    };
-  }
-
+  const packagePath = nearest.value;
   try {
     const rawContent = nodeFs.readFileSync(packagePath, 'utf8');
     const parsed = packageJsonObjectSchema.safeParse(JSON.parse(rawContent));

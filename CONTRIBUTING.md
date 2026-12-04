@@ -1,30 +1,25 @@
 # Contributing to eslint-plugin-faf
 
-Thank you for your interest in contributing to `@morriconeluca/eslint-plugin-faf`.
-
 ## Scope
 
-This repository implements static verification for the [Fractal Architecture Framework (FAF) specification](https://github.com/morriconeluca/fractal-architecture-framework/blob/main/FAF.md):
-
-- **Specification changes**: Proposals to add, remove, or modify FAF architectural rules belong in the [specification repository](https://github.com/morriconeluca/fractal-architecture-framework), not here.
-- **Language**: Code, tests, documentation, issues, commit messages, and pull requests must be written in English.
+- **Specification vs. plugin**: Propose changes to FAF architectural rules in the [FAF specification repository](https://github.com/morriconeluca/fractal-architecture-framework); open issues and pull requests here only for plugin implementation, types, performance, or documentation.
+- **Language**: Write all issues, pull requests, commit messages, and changesets in English.
 
 ## Ways to Contribute
 
-- **Editorial fixes**: Typos, broken links, or documentation clarifications can be submitted directly as a pull request.
+- **Editorial fixes**: Submit typos, broken links, and documentation clarifications directly as pull requests.
 - **Bug reports**: Search existing issues first, then open an issue with:
   1. Node.js, ESLint, and `@morriconeluca/eslint-plugin-faf` versions.
-  2. A minimal `faf.config.ts`, directory tree, and import snippet reproducing the problem.
-  3. Observed vs. expected diagnostic outcome, citing the relevant `FAF.md` section when applicable.
-- **Enhancements**: For performance improvements, resolution or loader edge cases, diagnostics, or TypeScript types, open an issue to align on the approach before submitting a pull request.
+  2. Minimal `faf.config.ts`, directory tree, and code snippet reproducing the issue.
+  3. Observed vs. expected diagnostic, citing the relevant `FAF.md` section when applicable.
+- **Enhancements**: Open an issue to align on the approach before submitting a pull request (e.g., performance, resolution or loader edge cases, diagnostics, or exported types).
 
 ## Submitting a Pull Request
 
-1. **Fork and set up**: Fork the repository, clone your fork locally, create a branch from `main`, and install dependencies with `npm ci` (**Node.js `>= 24`** required).
-2. **Keep changes focused**: Address one issue or concern per pull request and include regression or acceptance tests for any behavioral change.
-3. **Record a changeset**: If your change affects published runtime behavior or types, run `npx changeset` and commit the generated file.
-4. **Verify locally**: Format and lint with `npm run sanitize`, then run `npm run ci` and ensure the entire pipeline passes.
-5. **Follow commit conventions**: Format commit messages according to [Conventional Commits](https://www.conventionalcommits.org/) (`<type>(<scope>): <description>`) and reference the related issue in your pull request description.
+1. **Set up**: Fork and clone the repository, branch from `main`, and run `npm ci`.
+2. **Implement and verify**: Follow `AGENTS.md`, `faf.config.ts`, and `PROJECT.md` for architecture, coding conventions, testing, and quality gates.
+3. **Add a changeset**: When changing published runtime behavior, exported types, or internal plugin architecture, commit a `.changeset/*.md` entry (e.g., via `npx changeset`).
+4. **Commit and open the PR**: Address one concern per pull request, format commits per [Conventional Commits](https://www.conventionalcommits.org/) (`<type>(<scope>): <description>`, enforced by Husky + Commitlint), and reference any related issue in the pull request description.
 
 ## Conduct
 
@@ -32,4 +27,4 @@ Discuss ideas, not people. Support arguments with minimal reproductions, concret
 
 ## License
 
-By contributing to this project, you agree that your contributions will be licensed under its [MIT License](./LICENSE).
+Contributions are licensed under the [MIT License](./LICENSE).

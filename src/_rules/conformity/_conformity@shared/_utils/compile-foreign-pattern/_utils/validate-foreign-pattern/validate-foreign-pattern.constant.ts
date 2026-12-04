@@ -1,3 +1,4 @@
+export const BACKSLASH = '\\';
 export const SLASH = '/';
 export const BRACE_REGEX = /[{}]/u;
 export const REGEX_SHAPE_PATTERN = /^\^|\$$|^\/.+\/$/u;

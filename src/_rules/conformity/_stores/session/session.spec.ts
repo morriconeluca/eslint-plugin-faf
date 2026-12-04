@@ -28,11 +28,9 @@ describe('session', () => {
     const fixture = await createFixture(conformingTree);
 
     try {
-      const configPath = nodePath.join(fixture.path, 'faf.config.ts');
-      const indexFile = nodePath.join(
-        fixture.path,
-        'src/_utils/widget/index.ts'
-      );
+      const realRoot = nodeFs.realpathSync(fixture.path);
+      const configPath = nodePath.join(realRoot, 'faf.config.ts');
+      const indexFile = nodePath.join(realRoot, 'src/_utils/widget/index.ts');
       const widgetFile = nodePath.join(
         fixture.path,
         'src/_utils/widget/widget.util.ts'
@@ -47,6 +45,7 @@ describe('session', () => {
       });
       expect(initial).toEqual({
         configPath,
+        filename: indexFile,
         hit: false,
         overlayKey: '',
         overlayText: null,
@@ -83,6 +82,14 @@ describe('session', () => {
       });
       expect(hitOnIndex).toEqual({ hit: true, outcomes: anchored });
 
+      const hitOnConfig = session.lookup({
+        configPath,
+        filename: configPath,
+        sourceText: configSource,
+        workingDirectory: fixture.path,
+      });
+      expect(hitOnConfig).toEqual({ hit: true, outcomes: [] });
+
       const hitOnWidget = session.lookup({
         configPath,
         filename: widgetFile,
@@ -99,11 +106,9 @@ describe('session', () => {
     const fixture = await createFixture(conformingTree);
 
     try {
-      const configPath = nodePath.join(fixture.path, 'faf.config.ts');
-      const filename = nodePath.join(
-        fixture.path,
-        'src/_utils/widget/index.ts'
-      );
+      const realRoot = nodeFs.realpathSync(fixture.path);
+      const configPath = nodePath.join(realRoot, 'faf.config.ts');
+      const filename = nodePath.join(realRoot, 'src/_utils/widget/index.ts');
       const diskText = "export { widget } from './widget.util.js';\n";
 
       session.save({
@@ -125,8 +130,9 @@ describe('session', () => {
       });
       expect(miss).toEqual({
         configPath,
+        filename,
         hit: false,
-        overlayKey: `${nodePath.resolve(filename)}\0${unsavedText}`,
+        overlayKey: `${filename}\0${unsavedText}`,
         overlayText: unsavedText,
       });
 
@@ -163,11 +169,15 @@ describe('session', () => {
     }
   });
 
-  it('invalidates the memo when watched configuration, loaded, package, or external files change', async () => {
-    const fixture = await createFixture(conformingTree);
+  it('invalidates the memo when watched configuration, loaded, package, tsconfig, or external files change', async () => {
+    const fixture = await createFixture({
+      ...conformingTree,
+      'configs/faf.config.ts': configSource,
+    });
 
     try {
-      const configPath = nodePath.join(fixture.path, 'faf.config.ts');
+      const configPath = nodePath.join(fixture.path, 'configs/faf.config.ts');
+      const baseDirectory = nodePath.join(fixture.path, 'configs');
       const filename = nodePath.join(
         fixture.path,
         'src/_utils/widget/index.ts'
@@ -180,7 +190,7 @@ describe('session', () => {
       };
       const saveSnapshot = (): void => {
         session.save({
-          baseDirectory: fixture.path,
+          baseDirectory,
           byFile: new Map(),
           configPath,
           externalFiles: [nodePath.join(fixture.path, 'external/helper.ts')],
@@ -208,10 +218,206 @@ describe('session', () => {
 
       saveSnapshot();
       nodeFs.writeFileSync(
+        nodePath.join(baseDirectory, 'package.json'),
+        JSON.stringify({ type: 'module' })
+      );
+      expect(session.lookup(query).hit).toBe(false);
+
+      saveSnapshot();
+      nodeFs.writeFileSync(
+        nodePath.join(baseDirectory, 'tsconfig.json'),
+        JSON.stringify({ compilerOptions: { strict: true } })
+      );
+      expect(session.lookup(query).hit).toBe(false);
+
+      saveSnapshot();
+      nodeFs.rmSync(nodePath.join(baseDirectory, 'tsconfig.json'));
+      expect(session.lookup(query).hit).toBe(false);
+
+      saveSnapshot();
+      nodeFs.writeFileSync(
         nodePath.join(fixture.path, 'external/helper.ts'),
         'export const helper = 2;\n'
       );
       expect(session.lookup(query).hit).toBe(false);
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('invalidates the memo for untracked external files under baseDirectory while ignoring outside files', async () => {
+    const fixture = await createFixture({
+      'outside/script.ts': 'export const outside = 1;\n',
+      'repo/faf.config.ts': configSource,
+      'repo/package.json': JSON.stringify({ type: 'module' }),
+      'repo/src/_utils/widget/index.ts':
+        "export { widget } from './widget.util.js';\n",
+      'repo/src/_utils/widget/widget.util.ts': 'export const widget = 1;\n',
+    });
+
+    try {
+      const baseDirectory = nodePath.join(fixture.path, 'repo');
+      const configPath = nodePath.join(baseDirectory, 'faf.config.ts');
+      const srcOrigin = nodePath.join(baseDirectory, 'src');
+      const externalFile = nodePath.join(baseDirectory, 'scripts/bad.ts');
+      const outsideFile = nodePath.join(fixture.path, 'outside/script.ts');
+
+      session.save({
+        baseDirectory,
+        byFile: new Map(),
+        configPath,
+        externalFiles: [],
+        loadedFiles: [],
+        overrideKey: '',
+        treeOrigins: [srcOrigin],
+      });
+
+      nodeFs.mkdirSync(nodePath.dirname(externalFile), { recursive: true });
+      nodeFs.writeFileSync(externalFile, 'export const bad = 1;\n');
+
+      const missOnNewExternal = session.lookup({
+        configPath,
+        filename: externalFile,
+        sourceText: 'export const bad = 1;\n',
+        workingDirectory: baseDirectory,
+      });
+      expect(missOnNewExternal.hit).toBe(false);
+
+      session.save({
+        baseDirectory,
+        byFile: new Map(),
+        configPath,
+        externalFiles: [externalFile],
+        loadedFiles: [],
+        overrideKey: '',
+        treeOrigins: [srcOrigin],
+      });
+      expect(
+        session.lookup({
+          configPath,
+          filename: externalFile,
+          sourceText: 'export const bad = 1;\n',
+          workingDirectory: baseDirectory,
+        }).hit
+      ).toBe(true);
+
+      expect(
+        session.lookup({
+          configPath,
+          filename: outsideFile,
+          sourceText: 'export const outside = 1;\n',
+          workingDirectory: baseDirectory,
+        }).hit
+      ).toBe(true);
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('hits when origin is dot without package.json, with broken symlinks, and with cache writes under node_modules', async () => {
+    const fixture = await createFixture({
+      'a.ts': 'export const a = 1;\n',
+      'b.ts': 'export const b = 2;\n',
+      'faf.config.ts': configSource,
+    });
+
+    try {
+      const configPath = nodePath.join(fixture.path, 'faf.config.ts');
+      const fileA = nodePath.join(fixture.path, 'a.ts');
+      const fileB = nodePath.join(fixture.path, 'b.ts');
+      nodeFs.symlinkSync(
+        nodePath.join(fixture.path, 'missing-target.ts'),
+        nodePath.join(fixture.path, 'broken.ts')
+      );
+      const cacheDirectory = nodePath.join(
+        fixture.path,
+        'node_modules/.cache/eslint-plugin-faf'
+      );
+      nodeFs.mkdirSync(cacheDirectory, { recursive: true });
+      nodeFs.writeFileSync(nodePath.join(cacheDirectory, 'records.cache'), '1');
+
+      session.save({
+        baseDirectory: fixture.path,
+        byFile: new Map(),
+        configPath,
+        externalFiles: [],
+        loadedFiles: [],
+        overrideKey: '',
+        treeOrigins: [fixture.path],
+      });
+
+      nodeFs.writeFileSync(nodePath.join(cacheDirectory, 'records.cache'), '2');
+
+      expect(
+        session.lookup({
+          configPath,
+          filename: fileA,
+          sourceText: 'export const a = 1;\n',
+          workingDirectory: fixture.path,
+        }).hit
+      ).toBe(true);
+      expect(
+        session.lookup({
+          configPath,
+          filename: fileB,
+          sourceText: 'export const b = 2;\n',
+          workingDirectory: fixture.path,
+        }).hit
+      ).toBe(true);
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('aligns canonical and lexical paths across symlinked directories', async () => {
+    const fixture = await createFixture({
+      'real/faf.config.ts': configSource,
+      'real/package.json': JSON.stringify({ type: 'module' }),
+      'real/src/a.ts': 'export const a = 1;\n',
+    });
+
+    try {
+      const realDirectory = nodeFs.realpathSync(
+        nodePath.join(fixture.path, 'real')
+      );
+      const linkDirectory = nodePath.join(fixture.path, 'link');
+      nodeFs.symlinkSync(realDirectory, linkDirectory);
+
+      const canonicalConfig = nodePath.join(realDirectory, 'faf.config.ts');
+      const lexicalConfig = nodePath.join(linkDirectory, 'faf.config.ts');
+      const canonicalFile = nodePath.join(realDirectory, 'src/a.ts');
+      const lexicalFile = nodePath.join(linkDirectory, 'src/a.ts');
+
+      const anchored: readonly TAnchoredOutcome[] = [
+        {
+          anchorPath: lexicalFile,
+          outcome: createOutcome.unverified('unverified/unresolved-import', {
+            element: 'src/a.ts',
+            reason: 'missing',
+          }),
+          position: { column: 1, line: 1 },
+        },
+      ];
+      session.save({
+        baseDirectory: linkDirectory,
+        byFile: new Map([
+          [canonicalFile, []],
+          [lexicalFile, anchored],
+        ]),
+        configPath: canonicalConfig,
+        externalFiles: [],
+        loadedFiles: [],
+        overrideKey: '',
+        treeOrigins: [linkDirectory],
+      });
+
+      const hit = session.lookup({
+        configPath: lexicalConfig,
+        filename: 'src/a.ts',
+        sourceText: 'export const a = 1;\n',
+        workingDirectory: realDirectory,
+      });
+      expect(hit).toEqual({ hit: true, outcomes: anchored });
     } finally {
       await fixture.rm();
     }

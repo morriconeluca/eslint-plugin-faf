@@ -1612,4 +1612,134 @@ describe('observable classification contract', () => {
     expect(compareConfigOutcomes(byPropertyB, byPropertyA)).toBeGreaterThan(0);
     expect(compareConfigOutcomes(byPropertyA, byPropertyA)).toBe(0);
   });
+
+  it('classifies dynamic Path Sub-Category Fractal Branch and apical Fractal Branch on dot origin', () => {
+    const dynamicResult = classify(
+      [
+        'src/_apis/_todos/_[todo-id]/_[todo-id]@shared/_types/todo.type.ts',
+        'src/_apis/_todos/_[todo-id]/get-todo/get-todo.api.ts',
+        'src/_apis/_todos/_[todo-id]/get-todo/index.ts',
+      ],
+      [
+        treeOf('src', {
+          mimeticPathStructures: [{ actions: ['get'], paths: ['src/_apis'] }],
+          originKind: 'root-layer',
+          rootFragments: [],
+        }),
+      ]
+    );
+    expect(
+      kindOf(dynamicResult, 'src/_apis/_todos/_[todo-id]/_[todo-id]@shared')
+        .domainKind
+    ).toBe('fractal-branch');
+    expect(
+      kindOf(
+        dynamicResult,
+        'src/_apis/_todos/_[todo-id]/_[todo-id]@shared/_types/todo.type.ts'
+      ).nodeKind
+    ).toBe('category-node');
+
+    const dotInventory = inventoryFromEntries(
+      [
+        entry('.', 'directory'),
+        entry('_my-app@shared', 'directory'),
+        entry('_my-app@shared/_types', 'directory'),
+        entry('_my-app@shared/_types/app.type.ts', 'file'),
+        entry('_.@shared', 'directory'),
+      ],
+      ['.']
+    );
+    const dotResult = classifyTaxonomy({
+      declarations: {
+        aliases: [],
+        baseDirectory: '/workspace/my-app',
+        trees: [treeOf('.', { originKind: 'root-layer', rootFragments: [] })],
+      },
+      inventory: dotInventory,
+    });
+    expect(kindOf(dotResult, '_my-app@shared').domainKind).toBe(
+      'fractal-branch'
+    );
+    expect(
+      kindOf(dotResult, '_my-app@shared/_types/app.type.ts').nodeKind
+    ).toBe('category-node');
+    expect(kindOf(dotResult, '_.@shared').domainKind).toBeNull();
+  });
+
+  it('does not poison subtree when originPath is in foreignDomains and leaves colliding subRootFragments unclassifiable', () => {
+    const originForeign = classify(
+      [
+        'src/app/page.tsx',
+        'src/_pages/home/home.page.tsx',
+        'src/_pages/home/index.ts',
+      ],
+      [
+        treeOf('src', {
+          foreignDomains: ['src'],
+          rootFragments: [
+            {
+              dependencyPairs: [],
+              path: 'src',
+              rootNodes: [],
+              subRootFragments: [
+                {
+                  dependencyPairs: [],
+                  path: 'src/app',
+                  rootNodes: [{ name: 'page.tsx', rank: 0 }],
+                  subRootFragments: [],
+                },
+              ],
+            },
+          ],
+        }),
+      ]
+    );
+    expect(originForeign.outcomes).toEqual([
+      createOutcome.configuration('configuration/incompatible-foreign-origin', {
+        element: 'src',
+        propertyPath: 'trees[0].foreignDomains',
+      }),
+    ]);
+    expect(kindOf(originForeign, 'src/app').domainKind).toBe('root-fragment');
+    expect(kindOf(originForeign, 'src/_pages/home').domainKind).toBe(
+      'fragment'
+    );
+    expect(
+      kindOf(originForeign, 'src/_pages/home/home.page.tsx').nodeKind
+    ).toBe('master-node');
+
+    const collidingSubRoots = classify(
+      ['src/_utils/helper.ts', 'src/_src@shared/shared.ts'],
+      [
+        treeOf('src', {
+          rootFragments: [
+            {
+              dependencyPairs: [],
+              path: 'src',
+              rootNodes: [],
+              subRootFragments: [
+                {
+                  dependencyPairs: [],
+                  path: 'src/_utils',
+                  rootNodes: [{ name: 'helper.ts', rank: 0 }],
+                  subRootFragments: [],
+                },
+                {
+                  dependencyPairs: [],
+                  path: 'src/_src@shared',
+                  rootNodes: [{ name: 'shared.ts', rank: 0 }],
+                  subRootFragments: [],
+                },
+              ],
+            },
+          ],
+        }),
+      ]
+    );
+    expect(kindOf(collidingSubRoots, 'src/_utils').domainKind).toBeNull();
+    expect(
+      kindOf(collidingSubRoots, 'src/_utils/helper.ts').nodeKind
+    ).toBeNull();
+    expect(kindOf(collidingSubRoots, 'src/_src@shared').domainKind).toBeNull();
+  });
 });

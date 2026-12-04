@@ -760,6 +760,8 @@ describe('resolveSpecifiers', () => {
         });
 
       const errorResult = resolver('src/main.ts', [createImport('./first.js')]);
+      expect(errorResult[0]?.aliasAlternatives).toEqual([]);
+      expect(errorResult[0]?.aliasUsed).toBeNull();
       expect(errorResult[0]?.target).toEqual({
         reason: 'Simulated oxc-resolver crash',
         type: 'unresolved',
@@ -1151,7 +1153,7 @@ describe('resolveSpecifiers', () => {
     }
   });
 
-  it('skips discordance check for absolute specifiers', async () => {
+  it('detects discordance when an undeclared tsconfig paths virtual slash alias is imported', async () => {
     const fixture = await createFixture({
       'src/target.ts': 'export const target = 1;',
       'tsconfig.json': JSON.stringify({
@@ -1171,8 +1173,9 @@ describe('resolveSpecifiers', () => {
         createImport('/virtual/target.js'),
       ]);
       expect(result[0]?.target).toEqual({
-        path: 'src/target.ts',
-        type: 'local-file',
+        reason:
+          'Path alias resolution falls outside the declared alias targets',
+        type: 'unresolved',
       });
     } finally {
       await fixture.rm();
@@ -1388,6 +1391,210 @@ describe('resolveSpecifiers', () => {
             'Path alias resolution falls outside the declared alias targets',
           type: 'unresolved',
         },
+      });
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('resolves standalone common.aliases subpaths without tsconfig.json, strips #fragment, and rejects exact alias without suffix', async () => {
+    const fixture = await createFixture({
+      'src/_src@shared/_styles/icons.svg': '<svg id="arrow"/>\n',
+      'src/_src@shared/_types/a.type.ts': 'export type TA = string;\n',
+      'src/_src@shared/index.ts': 'export const sharedIndex = 1;\n',
+      'src/main.ts': '',
+      'src/pkg/mod.ts': 'export const mod = 1;\n',
+    });
+
+    try {
+      const aliases: readonly TEffectivePathAlias[] = [
+        {
+          prefix: '#shared',
+          source: 'common.aliases',
+          targets: ['src/_src@shared'],
+        },
+        {
+          prefix: '#pkg',
+          source: 'package.json#imports',
+          targets: ['src/pkg'],
+        },
+      ];
+
+      const resolver = resolveSpecifiers(fixture.path, aliases);
+      const results = resolver('src/main.ts', [
+        createImport('#shared/_types/a.type.js'),
+        createImport('#shared/_styles/icons.svg#arrow', 'css-url'),
+        createImport('#shared'),
+        createImport('#shared/missing-file'),
+        createImport('#pkg/mod'),
+      ]);
+
+      expect(results[0]?.target).toEqual({
+        path: 'src/_src@shared/_types/a.type.ts',
+        type: 'local-file',
+      });
+      expect(results[1]?.target).toEqual({
+        path: 'src/_src@shared/_styles/icons.svg',
+        type: 'local-file',
+      });
+      expect(results[2]?.target.type).toBe('unresolved');
+      expect(results[3]?.target.type).toBe('unresolved');
+      if (results[3]?.target.type === 'unresolved') {
+        expect(results[3].target.reason).toContain('#shared/missing-file');
+      }
+      expect(results[4]?.target.type).toBe('unresolved');
+    } finally {
+      await fixture.rm();
+    }
+  });
+
+  it('ignores tsconfig.json directory and falls back to noTsconfigResolver for relative imports when tsconfig.json is malformed', async () => {
+    const directoryFixture = await createFixture({
+      'src/dep.ts': 'export const dep = 1;\n',
+      'src/main.ts': '',
+      'tsconfig.json/nested.json': '{}',
+    });
+
+    try {
+      const resolver = resolveSpecifiers(directoryFixture.path, []);
+      const results = resolver('src/main.ts', [createImport('./dep.js')]);
+      expect(results[0]?.target).toEqual({
+        path: 'src/dep.ts',
+        type: 'local-file',
+      });
+    } finally {
+      await directoryFixture.rm();
+    }
+
+    const malformedFixture = await createFixture({
+      'node_modules/real-pkg/index.js': 'export const real = 1;\n',
+      'node_modules/real-pkg/package.json': JSON.stringify({
+        main: './index.js',
+        name: 'real-pkg',
+      }),
+      'src/bg.png': 'png',
+      'src/dep.ts': 'export const dep = 1;\n',
+      'src/dir/index.ts': 'export const dirIndex = 1;\n',
+      'src/dir/nested.ts': '',
+      'src/index.ts': 'export const srcIndex = 1;\n',
+      'src/main.ts': '',
+      'src/reset.scss': 'body {}\n',
+      'tsconfig.json': '{ invalid json',
+    });
+
+    try {
+      const resolver = resolveSpecifiers(malformedFixture.path, []);
+      const results = resolver('src/main.ts', [
+        createImport('./dep.js'),
+        createImport('reset', 'css-at-import'),
+        createImport('bg.png', 'css-url'),
+        createImport('node:fs'),
+        createImport('real-pkg'),
+        createImport('@missing/pkg'),
+      ]);
+      expect(results[0]?.target).toEqual({
+        path: 'src/dep.ts',
+        type: 'local-file',
+      });
+      expect(results[1]?.target).toEqual({
+        path: 'src/reset.scss',
+        type: 'local-file',
+      });
+      expect(results[2]?.target).toEqual({
+        path: 'src/bg.png',
+        type: 'local-file',
+      });
+      expect(results[3]?.target).toEqual({
+        packageName: 'node:fs',
+        type: 'external-library',
+      });
+      expect(results[4]?.target.type).toBe('unresolved');
+      expect(results[5]?.target.type).toBe('unresolved');
+
+      const nestedResults = resolver('src/dir/nested.ts', [
+        createImport('../dep.js'),
+        createImport('.'),
+        createImport('..'),
+      ]);
+      expect(nestedResults[0]?.target).toEqual({
+        path: 'src/dep.ts',
+        type: 'local-file',
+      });
+      expect(nestedResults[1]?.target).toEqual({
+        path: 'src/dir/index.ts',
+        type: 'local-file',
+      });
+      expect(nestedResults[2]?.target).toEqual({
+        path: 'src/index.ts',
+        type: 'local-file',
+      });
+    } finally {
+      await malformedFixture.rm();
+    }
+
+    const missingExtendsFixture = await createFixture({
+      'src/dep.ts': 'export const dep = 1;\n',
+      'src/main.ts': '',
+      'tsconfig.json': JSON.stringify({ extends: './missing-base.json' }),
+    });
+
+    try {
+      const resolver = resolveSpecifiers(missingExtendsFixture.path, []);
+      const results = resolver('src/main.ts', [createImport('./dep.js')]);
+      expect(results[0]?.target).toEqual({
+        path: 'src/dep.ts',
+        type: 'local-file',
+      });
+    } finally {
+      await missingExtendsFixture.rm();
+    }
+  });
+
+  it('does not bypass discordance or builtin resolution via common.aliases fallback', async () => {
+    const fixture = await createFixture({
+      'src/_src@shared/unit.ts': 'export const shared = 1;\n',
+      'src/fake-fs/promises.ts': 'export const fake = 1;\n',
+      'src/main.ts': '',
+      'src/rogue/unit.ts': 'export const rogue = 1;\n',
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          baseUrl: '.',
+          paths: {
+            '@rogue/*': ['./src/rogue/*'],
+          },
+        },
+      }),
+    });
+
+    try {
+      const aliases: readonly TEffectivePathAlias[] = [
+        {
+          prefix: '@rogue',
+          source: 'common.aliases',
+          targets: ['src/_src@shared'],
+        },
+        {
+          prefix: 'fs',
+          source: 'common.aliases',
+          targets: ['src/fake-fs'],
+        },
+      ];
+
+      const resolver = resolveSpecifiers(fixture.path, aliases);
+      const results = resolver('src/main.ts', [
+        createImport('@rogue/unit'),
+        createImport('fs/promises'),
+      ]);
+
+      expect(results[0]?.target).toEqual({
+        reason:
+          'Path alias resolution falls outside the declared alias targets',
+        type: 'unresolved',
+      });
+      expect(results[1]?.target).toEqual({
+        reason:
+          'Path alias resolution falls outside the declared alias targets',
+        type: 'unresolved',
       });
     } finally {
       await fixture.rm();

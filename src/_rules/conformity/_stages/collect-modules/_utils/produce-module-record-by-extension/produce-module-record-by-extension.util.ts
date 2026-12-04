@@ -2,13 +2,13 @@ import nodePathPosix from 'node:path/posix';
 
 import type { TModuleRecordProducer } from '../../../../_conformity@shared/_types/verification-model.type.js';
 
-import { extractScriptModuleRecord } from './_utils/extract-script-module-record/index.js';
-import { produceBinaryModuleRecord } from './_utils/produce-binary-module-record/index.js';
-import { produceStyleModuleRecord } from './_utils/produce-style-module-record/index.js';
 import {
   SCRIPT_EXTENSIONS,
   STYLE_EXTENSIONS,
-} from './produce-module-record-by-extension.constant.js';
+} from '../../_collect-modules@shared/_constants/module-extensions.constant.js';
+import { extractScriptModuleRecord } from './_utils/extract-script-module-record/index.js';
+import { produceBinaryModuleRecord } from './_utils/produce-binary-module-record/index.js';
+import { produceStyleModuleRecord } from './_utils/produce-style-module-record/index.js';
 
 export const produceModuleRecordByExtension: TModuleRecordProducer = (
   path,

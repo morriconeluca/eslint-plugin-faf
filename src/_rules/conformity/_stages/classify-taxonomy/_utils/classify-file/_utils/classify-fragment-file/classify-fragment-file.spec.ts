@@ -50,6 +50,7 @@ const roleOf = (fileName: string): TRoleAttribution => {
 };
 
 const context: TTreeClassificationContext = {
+  baseDirectory: '/repo',
   catalog,
   foreignDomainPaths: new Set<string>(),
   foreignNodePaths: new Set<string>(),

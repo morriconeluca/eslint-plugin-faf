@@ -33,22 +33,20 @@ const requiredEndpoint = (): z.ZodType<readonly string[]> =>
       error: () => formFields.fixed(EMPTY_LIST),
     });
 
-const pairSchema = z.strictObject(
-  {
-    from: requiredEndpoint(),
-    to: requiredEndpoint(),
-  },
-  {
-    error: (issue) => {
-      if (issue.code === 'unrecognized_keys') {
-        return formFields.encode({
+const pairSchema = formFields.plainObject(
+  z.strictObject(
+    {
+      from: requiredEndpoint(),
+      to: requiredEndpoint(),
+    },
+    {
+      error: () =>
+        formFields.encode({
           constraint: 'configuration/unknown-property',
           kind: 'keys',
-        });
-      }
-      return formFields.nullOrType(issue.input);
-    },
-  }
+        }),
+    }
+  )
 );
 
 const pairList = z.array(pairSchema, {

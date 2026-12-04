@@ -129,4 +129,31 @@ describe('extractDefaultExport', () => {
       position: { column: 1, line: 1 },
     });
   });
+
+  it('extracts TSDeclareFunction and TSInterfaceDeclaration default exports', () => {
+    expect(
+      parseAndExtractDefault('export default function overloaded(): void;')
+    ).toEqual({
+      exportedName: 'default',
+      isTypeOnly: false,
+      origin: { symbolName: 'overloaded', type: 'local-symbol' },
+      position: { column: 1, line: 1 },
+    });
+
+    expect(parseAndExtractDefault('export default function (): void;')).toEqual(
+      {
+        exportedName: 'default',
+        isTypeOnly: false,
+        origin: { symbolName: 'default', type: 'local-symbol' },
+        position: { column: 1, line: 1 },
+      }
+    );
+
+    expect(parseAndExtractDefault('export default interface Foo {}')).toEqual({
+      exportedName: 'default',
+      isTypeOnly: true,
+      origin: { symbolName: 'Foo', type: 'local-symbol' },
+      position: { column: 1, line: 1 },
+    });
+  });
 });

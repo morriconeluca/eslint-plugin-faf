@@ -30,6 +30,8 @@ export function parsePackageJsonImports(
     };
   }
 
+  const EXTERNAL_TARGET_MARKER = '<external>';
+
   const outcomes: TConfigOutcome[] = [];
   const aliases: TEffectivePathAlias[] = [];
 
@@ -53,8 +55,12 @@ export function parsePackageJsonImports(
       return targetResult.outcome;
     }
 
-    if (targetResult.targets.length > 0) {
+    const hasLocalTarget = targetResult.targets.some(
+      (target) => target !== EXTERNAL_TARGET_MARKER
+    );
+    if (hasLocalTarget) {
       aliases.push({
+        hasWildcard: keyResult.hasWildcardKey,
         prefix: keyResult.prefix,
         source: 'package.json#imports',
         targets: targetResult.targets,

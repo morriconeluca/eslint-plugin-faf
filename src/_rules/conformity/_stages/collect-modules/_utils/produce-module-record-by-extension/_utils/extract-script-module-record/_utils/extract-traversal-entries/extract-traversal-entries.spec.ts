@@ -63,6 +63,62 @@ describe('extractTraversalEntries', () => {
         title: 'namespace declaration named Other',
       },
       {
+        code: "namespace require {} require('./target');",
+        title: 'empty type-only namespace named require',
+      },
+      {
+        code: "namespace require { export type T = 1; } require('./target');",
+        title: 'type-only namespace named require',
+      },
+      {
+        code: "import type require from './mod'; require('./target');",
+        title: 'import type declaration named require',
+      },
+      {
+        code: "import { type T as require } from './mod'; require('./target');",
+        title: 'import type specifier named require',
+      },
+      {
+        code: "import type require = require('./mod'); require('./target');",
+        title: 'import type equals named require',
+      },
+      {
+        code: "type require = string; require('./target');",
+        title: 'type alias named require',
+      },
+      {
+        code: "interface require {} require('./target');",
+        title: 'interface named require',
+      },
+      {
+        code: "function f(a = require('./target')) { const require = 1; }",
+        title: 'parameter default evaluated before body declaration',
+      },
+      {
+        code: "const require = require('./target');",
+        title: 'self-initializing variable declarator',
+      },
+      {
+        code: "for (const require of require('./target')) {}",
+        title: 'for-of right-hand expression evaluated before loop binding',
+      },
+      {
+        code: "for (let require = require('./target'); require < 1; require += 1) {}",
+        title: 'for-loop initializer expression evaluated before loop binding',
+      },
+      {
+        code: "export const require = require('./target');",
+        title: 'exported self-initializing variable declarator',
+      },
+      {
+        code: "for (let i = require('./target'); i < 1; i += 1) {}",
+        title: 'for-loop initializer without shadowing require',
+      },
+      {
+        code: "let i = 0; for (i = 0; i < 1; i += 1) { require('./target'); }",
+        title: 'for-loop with assignment initializer',
+      },
+      {
         code: "import other from './mod'; require('./target');",
         title: 'import declaration named other',
       },
@@ -117,8 +173,20 @@ describe('extractTraversalEntries', () => {
         title: 'enum declaration',
       },
       {
-        code: "namespace require {} require('./target');",
-        title: 'namespace declaration',
+        code: "namespace require { export const x = 1; } require('./target');",
+        title: 'value namespace declaration',
+      },
+      {
+        code: "for (const require of items) { require('./target'); }",
+        title: 'for-of loop header binding',
+      },
+      {
+        code: "for (const require in obj) { require('./target'); }",
+        title: 'for-in loop header binding',
+      },
+      {
+        code: "for (let require = 0; require < 1; require += 1) { require('./target'); }",
+        title: 'for loop header binding',
       },
       {
         code: "import require from './mod'; require('./target');",
@@ -269,6 +337,50 @@ describe('extractTraversalEntries', () => {
     ])('does not report unsupported syntax for $title', ({ code }) => {
       const result = parseAndExtractTraversal(code);
       expect(result.unsupportedSyntaxes).toHaveLength(0);
+    });
+
+    it('unwraps transparent TypeScript and parenthesized wrappers for CommonJS, import(), and require()', () => {
+      const code = [
+        '(module as unknown as { exports: unknown }).exports = {};',
+        '(<any>module)!.exports.x = 1;',
+        '(exports satisfies unknown).foo = 1;',
+        "module['exports' as const] = 2;",
+        "const dyn = import(('./dyn.js'));",
+        "const req = require('./req.js' as const);",
+        "const reqSat = require(('./sat.js') satisfies string);",
+      ].join('\n');
+      const result = parseAndExtractTraversal(code);
+      expect(result.unsupportedSyntaxes).toHaveLength(4);
+      expect(result.inlineImports.map((item) => item.specifier)).toEqual([
+        './dyn.js',
+        './req.js',
+        './sat.js',
+      ]);
+    });
+
+    it('ignores type-only import of module/exports when checking CommonJS export assignments', () => {
+      const code = [
+        "import { type T as module, type U as exports } from './types.js';",
+        'module.exports = {};',
+        'exports.value = 1;',
+      ].join('\n');
+      const result = parseAndExtractTraversal(code);
+      expect(result.unsupportedSyntaxes).toHaveLength(2);
+    });
+
+    it('shadows module and exports in value declarations while allowing self-initialization', () => {
+      const shadowed = parseAndExtractTraversal(
+        'const module = { exports: {} }; module.exports = {}; const exports = {}; exports.x = 1;'
+      );
+      expect(shadowed.unsupportedSyntaxes).toHaveLength(0);
+
+      const selfInit = parseAndExtractTraversal(
+        "const module = require('./mod'); const exports = require('./exp');"
+      );
+      expect(selfInit.inlineImports.map((item) => item.specifier)).toEqual([
+        './mod',
+        './exp',
+      ]);
     });
   });
 });

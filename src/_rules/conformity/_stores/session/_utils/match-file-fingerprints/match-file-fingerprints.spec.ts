@@ -17,35 +17,43 @@ describe('hasMatchingFileFingerprints', () => {
       const origin = nodePath.join(fixture.path, 'src');
       const child = nodePath.join(origin, 'a.ts');
       const configStat = nodeFs.statSync(configPath);
-      const originStat = nodeFs.statSync(origin);
-      const childStat = nodeFs.statSync(child);
+      const originStat = nodeFs.lstatSync(origin);
+      const childStat = nodeFs.lstatSync(child);
 
-      const expected = new Map([
-        [
-          child,
-          {
-            mtimeMs: childStat.mtimeMs,
-            path: child,
-            size: childStat.size,
-          },
-        ],
-        [
-          configPath,
-          {
-            mtimeMs: configStat.mtimeMs,
-            path: configPath,
-            size: configStat.size,
-          },
-        ],
-        [
-          origin,
-          {
-            mtimeMs: originStat.mtimeMs,
-            path: origin,
-            size: originStat.size,
-          },
-        ],
-      ]);
+      const expected = {
+        treeOrigins: new Map([
+          [
+            origin,
+            {
+              entries: new Map([
+                [
+                  child,
+                  {
+                    mtimeMs: childStat.mtimeMs,
+                    path: child,
+                    size: childStat.size,
+                  },
+                ],
+              ]),
+              origin: {
+                mtimeMs: originStat.mtimeMs,
+                path: origin,
+                size: originStat.size,
+              },
+            },
+          ],
+        ]),
+        watchedFiles: new Map([
+          [
+            configPath,
+            {
+              mtimeMs: configStat.mtimeMs,
+              path: configPath,
+              size: configStat.size,
+            },
+          ],
+        ]),
+      };
 
       expect(
         hasMatchingFileFingerprints(expected, {
@@ -59,7 +67,12 @@ describe('hasMatchingFileFingerprints', () => {
   });
 
   it('returns true when input has no watched files or tree origins', () => {
-    expect(hasMatchingFileFingerprints(new Map(), {})).toBe(true);
+    expect(
+      hasMatchingFileFingerprints(
+        { treeOrigins: new Map(), watchedFiles: new Map() },
+        {}
+      )
+    ).toBe(true);
   });
 
   it('returns false when watched files do not match', async () => {
@@ -69,9 +82,12 @@ describe('hasMatchingFileFingerprints', () => {
 
     try {
       const configPath = nodePath.join(fixture.path, 'faf.config.ts');
-      const expected = new Map([
-        [configPath, { mtimeMs: 1234, path: configPath, size: 10 }],
-      ]);
+      const expected = {
+        treeOrigins: new Map(),
+        watchedFiles: new Map([
+          [configPath, { mtimeMs: 1234, path: configPath, size: 10 }],
+        ]),
+      };
 
       expect(
         hasMatchingFileFingerprints(expected, {
@@ -90,9 +106,18 @@ describe('hasMatchingFileFingerprints', () => {
 
     try {
       const origin = nodePath.join(fixture.path, 'src');
-      const expected = new Map([
-        [origin, { mtimeMs: 1234, path: origin, size: 10 }],
-      ]);
+      const expected = {
+        treeOrigins: new Map([
+          [
+            origin,
+            {
+              entries: new Map(),
+              origin: { mtimeMs: 1234, path: origin, size: 10 },
+            },
+          ],
+        ]),
+        watchedFiles: new Map(),
+      };
 
       expect(
         hasMatchingFileFingerprints(expected, {

@@ -1,69 +1,57 @@
 import nodeFs from 'node:fs';
 import nodePath from 'node:path';
 
-import type { TFileFingerprint } from '../../../../_session@shared/_types/file-fingerprint.type.js';
+import type {
+  TFileFingerprint,
+  TTreeOriginFingerprints,
+} from '../../../../_session@shared/_types/file-fingerprint.type.js';
 
 import { readOriginDirents } from '../../../../_session@shared/_utils/read-origin-dirents/index.js';
 
 export function hasMatchingTreeOrigin(
-  expected: ReadonlyMap<string, TFileFingerprint>,
+  expected: ReadonlyMap<string, TTreeOriginFingerprints>,
   origin: string
 ): boolean {
-  const countOriginExpectedEntries = (): number => {
-    const prefix = origin.endsWith(nodePath.sep)
-      ? origin
-      : `${origin}${nodePath.sep}`;
-    let count = 0;
-    for (const key of expected.keys()) {
-      if (key.startsWith(prefix)) {
-        count += 1;
-      }
-    }
-    return count;
-  };
-
-  const hasMatchingOriginDirents = (
-    dirents: readonly nodeFs.Dirent[]
+  const isMatchingLstat = (
+    expectedItem: TFileFingerprint | undefined,
+    entryPath: string
   ): boolean => {
-    for (const dirent of dirents) {
-      const entryPath = nodePath.join(dirent.parentPath, dirent.name);
-      const stat = nodeFs.statSync(entryPath, { throwIfNoEntry: false });
-      const expectedItem = expected.get(entryPath);
-      if (expectedItem === undefined) {
-        return false;
-      }
-      if (stat === undefined) {
-        if (expectedItem.mtimeMs !== -1) {
-          return false;
-        }
-        continue;
-      }
-      if (
-        expectedItem.mtimeMs !== stat.mtimeMs ||
-        expectedItem.size !== stat.size
-      ) {
-        return false;
-      }
+    if (expectedItem === undefined) {
+      return false;
     }
-    return true;
+    const readLstat = (): nodeFs.Stats | null => {
+      try {
+        return nodeFs.lstatSync(entryPath, { throwIfNoEntry: false }) ?? null;
+      } catch {
+        return null;
+      }
+    };
+    const stat = readLstat();
+    const mtimeMs = stat?.mtimeMs ?? -1;
+    const size = stat?.size ?? -1;
+    return expectedItem.mtimeMs === mtimeMs && expectedItem.size === size;
   };
 
-  const originStat = nodeFs.statSync(origin, { throwIfNoEntry: false });
   const expectedOrigin = expected.get(origin);
-  if (originStat === undefined) {
-    return expectedOrigin !== undefined && expectedOrigin.mtimeMs === -1;
-  }
   if (
     expectedOrigin === undefined ||
-    expectedOrigin.mtimeMs !== originStat.mtimeMs ||
-    expectedOrigin.size !== originStat.size
+    !isMatchingLstat(expectedOrigin.origin, origin)
   ) {
     return false;
   }
+  if (expectedOrigin.origin.mtimeMs === -1) {
+    return true;
+  }
 
   const dirents = readOriginDirents(origin);
-  return (
-    dirents.length === countOriginExpectedEntries() &&
-    hasMatchingOriginDirents(dirents)
-  );
+  if (dirents.length !== expectedOrigin.entries.size) {
+    return false;
+  }
+  for (const dirent of dirents) {
+    const entryPath = nodePath.join(dirent.parentPath, dirent.name);
+    if (!isMatchingLstat(expectedOrigin.entries.get(entryPath), entryPath)) {
+      return false;
+    }
+  }
+  return true;
 }

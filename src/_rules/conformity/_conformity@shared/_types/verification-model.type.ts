@@ -253,6 +253,11 @@ export type TEffectiveOrientedPair = {
  */
 export type TEffectivePathAlias = {
   /**
+   * Distinguishes subpath imports ending with a wildcard segment from exact specifier keys.
+   */
+  readonly hasWildcard?: boolean;
+
+  /**
    * Alias prefix matching import specifiers at segment boundaries.
    */
   readonly prefix: string;
@@ -1122,7 +1127,7 @@ export type TRoleForm = 'category-nodes' | 'fragments';
 export type TRoleKind = 'absent' | 'explicit' | 'implicit';
 
 /**
- * Root-scope declaration representing a Symbol under FAF §2.
+ * Root-scope declaration representing a Symbol under FAF §4.
  */
 export type TRootSymbol = {
   /**

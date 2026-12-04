@@ -2,17 +2,15 @@ import type { ZodType } from 'zod';
 
 import type { TConfigOutcome } from '../../../../../../../../_src@shared/_utils/create-outcome/index.js';
 
+import { isPlainRecord } from '../../../../../../../../_src@shared/_utils/is-plain-record/index.js';
 import { collectStringDuplicates } from '../../_validate-config-format@shared/_utils/collect-string-duplicates/index.js';
 import { translateConfigIssues } from '../../_validate-config-format@shared/_utils/config-diagnostic-codec/index.js';
 import { hierarchiesSchema } from './validate-hierarchies.schema.js';
 
 export function validateHierarchies(
-  config: Record<string, unknown>,
+  config: Readonly<Record<string, unknown>>,
   basePath: string
 ): readonly TConfigOutcome[] {
-  const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
-
   const parseProperty = (
     schema: ZodType,
     value: unknown,
@@ -86,7 +84,7 @@ export function validateHierarchies(
       return outcomes;
     }
     for (const [index, item] of horizontal.entries()) {
-      if (!isRecord(item)) {
+      if (!isPlainRecord(item)) {
         continue;
       }
       outcomes.push(

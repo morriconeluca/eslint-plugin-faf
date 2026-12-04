@@ -108,4 +108,22 @@ describe('extractModuleExports', () => {
   it('ignores non-export statements', () => {
     expect(parseAndExtractExports('const privateOnly = 1;')).toEqual([]);
   });
+
+  it('deduplicates default export entries across overload declarations', () => {
+    const code = [
+      'export default function foo(x: string): string;',
+      'export default function foo(x: unknown): unknown { return x; }',
+    ].join('\n');
+    const exports = parseAndExtractExports(code, [
+      { name: 'foo', position: { column: 25, line: 1 }, space: 'value' },
+    ]);
+    expect(exports).toEqual([
+      {
+        exportedName: 'default',
+        isTypeOnly: false,
+        origin: { symbolName: 'foo', type: 'local-symbol' },
+        position: { column: 1, line: 1 },
+      },
+    ]);
+  });
 });

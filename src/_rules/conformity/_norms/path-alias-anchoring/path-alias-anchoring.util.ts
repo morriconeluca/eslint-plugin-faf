@@ -8,6 +8,46 @@ import type {
 
 import { createOutcome } from '../../../../_src@shared/_utils/create-outcome/index.js';
 
+const stripSpecifierSuffix = (specifier: string): string => {
+  const queryIndex = specifier.indexOf('?');
+  const fragmentIndex = specifier.indexOf('#', 1);
+  if (queryIndex === -1 && fragmentIndex === -1) {
+    return specifier;
+  }
+  if (queryIndex === -1) {
+    return specifier.slice(0, fragmentIndex);
+  }
+  if (fragmentIndex === -1) {
+    return specifier.slice(0, queryIndex);
+  }
+  return specifier.slice(0, Math.min(queryIndex, fragmentIndex));
+};
+
+const findMatchedAlias = (
+  aliases: readonly TEffectivePathAlias[],
+  aliasUsed: string,
+  specifier: string
+): TEffectivePathAlias | undefined => {
+  const prefixMatches = aliases.filter((alias) => alias.prefix === aliasUsed);
+  if (prefixMatches.length === 0) {
+    return undefined;
+  }
+  const cleanSpecifier = stripSpecifierSuffix(specifier);
+  if (cleanSpecifier === aliasUsed) {
+    return (
+      prefixMatches.find((alias) => alias.hasWildcard !== true) ??
+      prefixMatches[0]
+    );
+  }
+  if (cleanSpecifier.startsWith(`${aliasUsed}/`)) {
+    return (
+      prefixMatches.find((alias) => alias.hasWildcard !== false) ??
+      prefixMatches[0]
+    );
+  }
+  return prefixMatches[0];
+};
+
 export function checkEdgeAliasAnchoring(
   edge: TEdgeMetadata,
   inventory: TInventory,
@@ -30,22 +70,24 @@ export function checkEdgeAliasAnchoring(
     return undefined;
   }
 
-  const matchedAlias = aliases.find((alias) => alias.prefix === edge.aliasUsed);
+  const matchedAlias = findMatchedAlias(
+    aliases,
+    edge.aliasUsed,
+    edge.specifier
+  );
   const baseAlternatives = matchedAlias?.targets ?? edge.aliasAlternatives;
 
   const isAnchored =
     baseAlternatives.length > 0 &&
     baseAlternatives.every((basePath) => {
       const baseId = inventory.pathToId.get(basePath);
-      if (baseId === undefined) {
-        return false;
-      }
-      const baseItem = inventory.items[baseId];
+      const baseItem =
+        baseId === undefined ? undefined : inventory.items[baseId];
       if (baseItem === undefined || baseItem.treeOrigin !== sourceOrigin) {
         return false;
       }
       const classification =
-        taxonomy.byItemId.get(baseId) ?? taxonomy.byPath.get(basePath);
+        taxonomy.byItemId.get(baseItem.id) ?? taxonomy.byPath.get(basePath);
       return classification?.domainKind === 'fractal-branch';
     });
 

@@ -29,5 +29,14 @@ describe('readUrlSpecifier', () => {
       nextIndex: 14,
       raw: 'unclosed',
     });
+    const commentUrl = 'url(\f\n /* ) */ "a/b.png" /* ) */)';
+    expect(readUrlSpecifier(commentUrl, 0)).toEqual({
+      nextIndex: commentUrl.length,
+      raw: 'a/b.png',
+    });
+    expect(readUrlSpecifier('url(/* ) */ a/b.png /* ) */)', 0)).toEqual({
+      nextIndex: 28,
+      raw: 'a/b.png',
+    });
   });
 });

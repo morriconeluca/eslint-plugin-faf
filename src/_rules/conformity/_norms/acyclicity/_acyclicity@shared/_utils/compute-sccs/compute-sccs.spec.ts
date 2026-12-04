@@ -12,9 +12,18 @@ describe('computeSccs', () => {
     expect(sccs).toEqual([[0], [1], [2]]);
   });
 
-  it('computes SCC for simple cycle', () => {
+  it('computes SCC for simple cycle with ascending sorted node indices', () => {
     const sccs = computeSccs(2, [[1], [0]]);
-    expect(sccs).toHaveLength(1);
-    expect(sccs[0]).toHaveLength(2);
+    expect(sccs).toEqual([[0, 1]]);
+  });
+
+  it('sorts multi-node SCC indices ascending regardless of reverse DFS visit order', () => {
+    const sccs = computeSccs(4, [
+      [1, 2],
+      [2, 0],
+      [3, 0],
+      [1, 2],
+    ]);
+    expect(sccs).toEqual([[0, 1, 2, 3]]);
   });
 });

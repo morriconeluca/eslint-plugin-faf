@@ -5,6 +5,7 @@ import type { TTreeClassificationContext } from '../../_classify-taxonomy@shared
 import { classifyFile } from './classify-file.util.js';
 
 const context: TTreeClassificationContext = {
+  baseDirectory: '/repo',
   catalog: {
     categoryToRole: new Map(),
     extensionToRole: new Map(),

@@ -164,4 +164,45 @@ describe('collectRecordUnverifiedOutcomes', () => {
       ])
     ).toEqual([]);
   });
+
+  it('emits only unsupported-syntax without duplicate unresolved-import for unsupported style references', () => {
+    const styleRecord: TModuleRecord = {
+      exports: [],
+      imports: [
+        {
+          isTypeOnly: false,
+          kind: 'css-at-import',
+          position: { column: 1, line: 1 },
+          specifier: null,
+        },
+      ],
+      language: 'style',
+      symbols: [],
+      unsupportedSyntaxes: [
+        {
+          description:
+            "Package-relative specifiers (~pkg) in stylesheets are unsupported: '~pkg/a.css'",
+          position: { column: 1, line: 1 },
+        },
+      ],
+    };
+
+    const outcomes = collectRecordUnverifiedOutcomes('src/a.css', styleRecord, [
+      unresolved(0, 'Non-literal dynamic import cannot be resolved statically'),
+    ]);
+
+    expect(outcomes).toEqual([
+      {
+        constraint: 'unverified/unsupported-syntax',
+        element: 'src/a.css',
+        family: 'unverified',
+        message:
+          "'src/a.css' contains unsupported syntax: Package-relative specifiers (~pkg) in stylesheets are unsupported: '~pkg/a.css'",
+        normativeReference: 'FAF §4',
+        position: { column: 1, line: 1 },
+        reason:
+          "Package-relative specifiers (~pkg) in stylesheets are unsupported: '~pkg/a.css'",
+      },
+    ]);
+  });
 });
