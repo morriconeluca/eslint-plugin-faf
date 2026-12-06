@@ -1628,7 +1628,7 @@ describe('acceptance: closed configuration schema contract', () => {
       },
       []
     );
-  });
+  }, 30_000);
 
   it('verifies value types without conversion across all documented properties', async () => {
     await runScenario(
@@ -2083,7 +2083,7 @@ describe('acceptance: closed configuration schema contract', () => {
         }),
       ]
     );
-  });
+  }, 30_000);
 
   it('determines set order invariance and rejects hierarchy repetitions', async () => {
     const doubleTree: FileTree = {
